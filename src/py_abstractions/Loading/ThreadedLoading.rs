@@ -20,13 +20,15 @@ pub struct Loading;
 impl Loading {
     
     /// downloads a ressource file and saves it at the given filepath.
-    /// Does nothing if the given filepath already exists.
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    /// If `skip_existing` is true (the default), does nothing when the given
+    /// filepath already exists; otherwise the file is downloaded and overwritten.
+    #[cfg(not(target_arch = "wasm32"))]
     #[staticmethod]
-    pub fn download_file_and_save(url: String, filepath: String) -> PyResult<()> {
+    #[pyo3(signature = (url, filepath, skip_existing=true))]
+    pub fn download_file_and_save(url: String, filepath: String, skip_existing: bool) -> PyResult<()> {
         use crate::py_abstractions::Loading::Loading::does_file_exist;
         
-        if does_file_exist(&filepath) {
+        if skip_existing && does_file_exist(&filepath) {
             return Ok(());
         }
         
@@ -35,10 +37,12 @@ impl Loading {
     }
 
     /// downloads a ressource file and saves it at the given filepath.
-    /// Does nothing if the given filepath already exists.
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    /// If `skip_existing` is true (the default), does nothing when the given
+    /// filepath already exists; otherwise the file is downloaded and overwritten.
+    #[cfg(not(target_arch = "wasm32"))]
     #[staticmethod]
-    pub fn download_file_and_save_future(url: String, filepath: String) -> PyResult<Py<EmptyFuture>> {
+    #[pyo3(signature = (url, filepath, skip_existing=true))]
+    pub fn download_file_and_save_future(url: String, filepath: String, skip_existing: bool) -> PyResult<Py<EmptyFuture>> {
         use crate::{engine::{PChannel::PChannel, PThreading::{limited_thread, thread_pool}}, py_abstractions::Loading::Loading::does_file_exist};
 
 
@@ -46,7 +50,7 @@ impl Loading {
 
         thread_pool(crate::engine::PThreading::TaskType::DOWNLOAD, move || {
             let result = (|| -> PyResult<()> {
-                if !does_file_exist(&filepath) {
+                if !(skip_existing && does_file_exist(&filepath)) {
                     let data = download_file(&url)?;
                     write_to_file(&data, filepath)?;
                 }
@@ -68,10 +72,11 @@ impl Loading {
     /// changes at all.
     #[cfg(target_os = "emscripten")]
     #[staticmethod]
-    pub fn download_file_and_save(url: String, filepath: String) -> PyResult<()> {
+    #[pyo3(signature = (url, filepath, skip_existing=true))]
+    pub fn download_file_and_save(url: String, filepath: String, skip_existing: bool) -> PyResult<()> {
         use crate::py_abstractions::Loading::Loading::does_file_exist;
 
-        if does_file_exist(&filepath) {
+        if skip_existing && does_file_exist(&filepath) {
             return Ok(());
         }
 
@@ -81,12 +86,13 @@ impl Loading {
 
     #[cfg(target_os = "emscripten")]
     #[staticmethod]
-    pub fn download_file_and_save_future(url: String, filepath: String) -> PyResult<Py<EmptyFuture>> {
+    #[pyo3(signature = (url, filepath, skip_existing=true))]
+    pub fn download_file_and_save_future(url: String, filepath: String, skip_existing: bool) -> PyResult<Py<EmptyFuture>> {
         use crate::py_abstractions::Loading::Loading::does_file_exist;
 
         let (tx, rx) = PChannel::channel();
 
-        if does_file_exist(&filepath) {
+        if skip_existing && does_file_exist(&filepath) {
             let _ = tx.send(Ok(()));
             return EmptyFuture::new(rx);
         }
@@ -108,11 +114,15 @@ impl Loading {
         load::download_file_future(url)
     }
 
+    /// downloads a ressource file, saves it at the given filepath and returns its data.
+    /// If `skip_existing` is true (the default) and the filepath already exists,
+    /// the existing file is loaded instead of downloading it again.
     #[staticmethod]
-    pub fn download_file_and_save_and_load(url: String, filepath: String)-> PyResult<FileData>{
+    #[pyo3(signature = (url, filepath, skip_existing=true))]
+    pub fn download_file_and_save_and_load(url: String, filepath: String, skip_existing: bool)-> PyResult<FileData>{
         use crate::py_abstractions::Loading::Loading::does_file_exist;
 
-        if does_file_exist(&filepath) {
+        if skip_existing && does_file_exist(&filepath) {
             return load_file(&filepath);
         }
 
@@ -127,7 +137,7 @@ impl Loading {
         load::download_file(url)
     }
 
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[cfg(not(target_arch = "wasm32"))]
     #[staticmethod]
     fn download_file_future(url: &str) -> PyResult<Py<FileDataFuture>> {
         use crate::{engine::{PChannel::PChannel, PThreading::{limited_thread, thread_pool}}, py_abstractions::Loading::Loading::does_file_exist};

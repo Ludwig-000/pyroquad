@@ -144,7 +144,6 @@ into a 5.0.3-built Pyodide without trouble.
 ```
 build.rs                    compiles src/web/shim.c with emcc on the
                             emscripten target only; no-op everywhere else.
-                            Also emits the `pq_std_fs` cfg (see §6.4)
 src/web/shim.c              the 30-odd platform functions (see §3)
 src/web/mod.rs              the Rust half: the single-threaded engine loop,
                             the JSPI yields, the query dispatch path (see §6)
@@ -373,9 +372,9 @@ Beyond that, four things needed browser paths:
   suspending through JSPI rather than by blocking the thread (blocking would stop
   the very event loop that has to deliver the response).
 * **The filesystem.** Emscripten has a real, writable `std::fs` (MEMFS), which is
-  easy to miss because it is also `target_arch = "wasm32"`. `build.rs` emits a
-  `pq_std_fs` cfg for targets that have one, and `Loading.rs` keys off that
-  instead of repeating a three-clause predicate per function. The effect is that
+  easy to miss because it is also `target_arch = "wasm32"`. `Loading.rs` gates
+  its `std::fs` paths on `any(not(target_arch = "wasm32"), target_os =
+  "emscripten")`, so Emscripten takes them. The effect is that
   `write_to_file` → `load_file` → `to_Texture2D()/to_font()/to_Sound()` — the
   exact pipeline `custom_assets.py` uses — works on the web with no changes to
   the game.

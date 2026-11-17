@@ -15,20 +15,6 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-
-    // `pq_std_fs`: this target has a real, writable filesystem behind `std::fs`.
-    //
-    // Emscripten does (MEMFS), which is easy to miss because it is also
-    // `target_arch = "wasm32"` - the plain wasm targets and iOS do not, and the
-    // engine has separate, engine-mediated code paths for those. Having one cfg
-    // for it keeps `Loading.rs` from repeating a three-clause predicate on every
-    // single function.
-    println!("cargo::rustc-check-cfg=cfg(pq_std_fs)");
-    let no_std_fs = target_os == "ios" || (target_arch == "wasm32" && target_os != "emscripten");
-    if !no_std_fs {
-        println!("cargo:rustc-cfg=pq_std_fs");
-    }
 
     if target_os != "emscripten" {
         return;

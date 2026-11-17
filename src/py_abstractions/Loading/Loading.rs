@@ -14,7 +14,7 @@ pub static PC_ASSET_FOLDER: LazyLock<Mutex<String>> =
     LazyLock::new(|| Mutex::new(String::new()));
 
 /// Loads a file.
-#[cfg(pq_std_fs)]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
 #[pyfunction]
 pub fn load_file(path: &str)-> PyResult<FileData>{
 
@@ -45,32 +45,17 @@ pub fn load_file_future(path: &str) -> PyResult<Py<FileDataFuture>> {
     let (tx, rx) = PChannel::channel();
     let path_str = path.to_string();
 
-    #[cfg(pq_std_fs)]
-    {
-        // On Desktop: Spawn a thread to perform the blocking disk I/O
-
-        use crate::engine::PThreading::{limited_thread, thread_pool};
-
-        thread_pool(crate::engine::PThreading::TaskType::LOAD, move || {
-            let result = load_file(&path_str);
-            let _ = tx.send(result);
-        });
-    }
-
-    #[cfg(not(pq_std_fs))]
-    {
-        thread_pool( crate::engine::PThreading::TaskType::LOAD,move || {
-            let result = load_file(&path_str);
-            let _ = tx.send(result);
-        });
-    }
+    thread_pool(crate::engine::PThreading::TaskType::LOAD, move || {
+        let result = load_file(&path_str);
+        let _ = tx.send(result);
+    });
 
     FileDataFuture::new(rx)
 
 }
 
 /// Loads a file.
-#[cfg(not(pq_std_fs))]
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 #[pyfunction]
 pub fn load_file(path: &str)-> PyResult<FileData>{
     use crate::engine::PChannel::PChannel;
@@ -182,7 +167,7 @@ pub fn download_file_future(url: &str) -> PyResult<Py<FileDataFuture>> {
 
 /// Writes raw data to file.
 /// On WASM, this function does nothing.
-#[cfg(pq_std_fs)]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
 #[pyfunction]
 pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
     use std::path::Path;
@@ -213,13 +198,13 @@ pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
 
 /// Writes raw data to file.
 /// On WASM, this function does nothing.
-#[cfg(not(pq_std_fs))]
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 #[pyfunction]
 pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
     Ok(())
 }
 
-#[cfg(pq_std_fs)]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
 pub fn does_file_exist(path: &str) -> bool{
 
     let path = {
