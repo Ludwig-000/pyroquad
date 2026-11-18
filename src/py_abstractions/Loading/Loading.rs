@@ -14,7 +14,6 @@ pub static PC_ASSET_FOLDER: LazyLock<Mutex<String>> =
     LazyLock::new(|| Mutex::new(String::new()));
 
 /// Loads a file.
-#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
 #[pyfunction]
 pub fn load_file(path: &str)-> PyResult<FileData>{
 
@@ -54,29 +53,7 @@ pub fn load_file_future(path: &str) -> PyResult<Py<FileDataFuture>> {
 
 }
 
-/// Loads a file.
-#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-#[pyfunction]
-pub fn load_file(path: &str)-> PyResult<FileData>{
-    use crate::engine::PChannel::PChannel;
-    use crate::engine::CoreLoop::COMMAND_QUEUE;
-    use crate::engine::CoreLoop::Command;
-
-    let (tx, rx) = PChannel::channel();
-    let p_str = path.to_string();
-    COMMAND_QUEUE.push( Command::LoadFile { path: p_str, sender: tx } );
-    let res = rx.recv()?;
-    return match res{
-        Ok(r) => Ok(
-            FileData { bytes: r }
-        ),
-        Err(e) => Err(e.into()),
-    }
-}
-
-
-
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_os = "emscripten"))]
 /// Downloads a file and returning it's raw data.
 #[pyfunction]
 pub fn download_file(url: &str) -> PyResult<FileData> {
@@ -166,8 +143,7 @@ pub fn download_file_future(url: &str) -> PyResult<Py<FileDataFuture>> {
 
 
 /// Writes raw data to file.
-/// On WASM, this function does nothing.
-#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
+/// On the web this lands in Emscripten's in-memory filesystem (MEMFS).
 #[pyfunction]
 pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
     use std::path::Path;
@@ -196,15 +172,6 @@ pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
     Ok(())
 }
 
-/// Writes raw data to file.
-/// On WASM, this function does nothing.
-#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-#[pyfunction]
-pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
-    Ok(())
-}
-
-#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
 pub fn does_file_exist(path: &str) -> bool{
 
     let path = {

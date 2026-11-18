@@ -22,16 +22,15 @@ impl Loading {
     /// downloads a ressource file and saves it at the given filepath.
     /// If `skip_existing` is true (the default), does nothing when the given
     /// filepath already exists; otherwise the file is downloaded and overwritten.
-    #[cfg(not(target_arch = "wasm32"))]
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
     pub fn download_file_and_save(url: String, filepath: String, skip_existing: bool) -> PyResult<()> {
         use crate::py_abstractions::Loading::Loading::does_file_exist;
-        
+
         if skip_existing && does_file_exist(&filepath) {
             return Ok(());
         }
-        
+
         let data = download_file(&url)?;
         write_to_file(&data, filepath)
     }
@@ -39,7 +38,7 @@ impl Loading {
     /// downloads a ressource file and saves it at the given filepath.
     /// If `skip_existing` is true (the default), does nothing when the given
     /// filepath already exists; otherwise the file is downloaded and overwritten.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_os = "emscripten"))]
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
     pub fn download_file_and_save_future(url: String, filepath: String, skip_existing: bool) -> PyResult<Py<EmptyFuture>> {
@@ -62,7 +61,7 @@ impl Loading {
         EmptyFuture::new(rx)
     }
 
-    /// Browser build of the three functions above.
+    /// Browser build of `download_file_and_save_future` above.
     ///
     /// Same contract, without the thread pool: the fetch is asynchronous to
     /// begin with, so the future is handed back immediately and its callback
@@ -70,20 +69,6 @@ impl Loading {
     /// which `load_file` reads back exactly as it would on desktop - so the
     /// download-then-read-then-decode pipeline the example game uses needs no
     /// changes at all.
-    #[cfg(target_os = "emscripten")]
-    #[staticmethod]
-    #[pyo3(signature = (url, filepath, skip_existing=true))]
-    pub fn download_file_and_save(url: String, filepath: String, skip_existing: bool) -> PyResult<()> {
-        use crate::py_abstractions::Loading::Loading::does_file_exist;
-
-        if skip_existing && does_file_exist(&filepath) {
-            return Ok(());
-        }
-
-        let data = download_file(&url)?;
-        write_to_file(&data, filepath)
-    }
-
     #[cfg(target_os = "emscripten")]
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
@@ -137,7 +122,7 @@ impl Loading {
         load::download_file(url)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_os = "emscripten"))]
     #[staticmethod]
     fn download_file_future(url: &str) -> PyResult<Py<FileDataFuture>> {
         use crate::{engine::{PChannel::PChannel, PThreading::{limited_thread, thread_pool}}, py_abstractions::Loading::Loading::does_file_exist};
@@ -157,46 +142,3 @@ impl Loading {
 
 
 }
-
-
-/// Browser build: one thread, so the map is just a map.
-#[cfg(target_os = "emscripten")]
-fn threaded_map<T, U, F>(items: Vec<T>, op: &F) -> PyResult<Vec<U>>
-where
-    T: Send + 'static,
-    U: Send + 'static,
-    F: Fn(T) -> PyResult<U> + Send + Sync + 'static + Clone,
-{
-    items.into_iter().map(op).collect()
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn threaded_map<T, U, F>(
-    items: Vec<T>, 
-    op: &F
-) -> PyResult<Vec<U>> 
-where 
-    T: Send + 'static,
-    U: Send + 'static,
-    F: Fn(T) -> PyResult<U> + Send + Sync + 'static + Clone,
-{
-    let handles: Vec<_> = items.into_iter().map(|item| {
-        let op_clone = op.clone();
-        let (sender, receiver) = PChannel::channel();
-        thread::spawn(move || {
-            let _ = sender.send(op_clone(item));
-        });
-        receiver
-    }).collect();
-    
-    handles.into_iter().map(|handle| {
-        
-        let res = ||-> PyResult<U> {
-            handle.recv()?
-        };
-        res()
-
-    }).collect()
-}
-
-

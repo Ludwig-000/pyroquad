@@ -371,10 +371,11 @@ Beyond that, four things needed browser paths:
   they run. The blocking `download_file` is the same fetch, waited on by
   suspending through JSPI rather than by blocking the thread (blocking would stop
   the very event loop that has to deliver the response).
-* **The filesystem.** Emscripten has a real, writable `std::fs` (MEMFS), which is
-  easy to miss because it is also `target_arch = "wasm32"`. `Loading.rs` gates
-  its `std::fs` paths on `any(not(target_arch = "wasm32"), target_os =
-  "emscripten")`, so Emscripten takes them. The effect is that
+* **The filesystem.** Emscripten has a real, writable `std::fs` (MEMFS), so
+  `Loading.rs` uses the same `std::fs` code on every platform - no cfg at all.
+  (Emscripten is the only wasm target pyquad builds for, so
+  `target_arch = "wasm32"` and `target_os = "emscripten"` mean the same thing.)
+  The effect is that
   `write_to_file` → `load_file` → `to_Texture2D()/to_font()/to_Sound()` — the
   exact pipeline `custom_assets.py` uses — works on the web with no changes to
   the game.
