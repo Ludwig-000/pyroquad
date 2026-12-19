@@ -53,6 +53,7 @@
  * statement below terminates with an explicit `;` rather than relying on ASI.
  */
 
+ 
 #ifdef __EMSCRIPTEN__
 
 #include <emscripten.h>
