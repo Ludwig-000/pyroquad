@@ -60,12 +60,12 @@ impl RapierWorld{
         rb.wake_up(true);
     }
     pub fn rotate_object(&mut self, handle: &RigidBodyHandle, rot: &Vec3) {
-        use rapier3d::na::UnitQuaternion;
+        use rapier3d::glamx::{EulerRot, Quat};
         
         let rb: &mut RigidBody = self.rigidBS.get_mut(*handle).expect("Missing Rigid body handle!!??");
-        let rotation = UnitQuaternion::from_euler_angles(rot.x, rot.y, rot.z);
+        let rotation = Quat::from_euler(EulerRot::XYZ, rot.x, rot.y, rot.z);
         
-        rb.set_rotation(rotation.into(), true);
+        rb.set_rotation(rotation, true);
         rb.wake_up(true);
     }
     pub fn scale_object(&mut self, handle: &ColliderHandle, obj_type: &obj::Object, scale: &Vec3) {
