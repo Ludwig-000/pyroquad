@@ -77,20 +77,30 @@ pub fn draw_rect(rect: &Rectangle) {
      (rect.color.a*255.) as u8];
 
     
-    let (sin, cos) = rot.sin_cos();
-
-    let transform = |lx: f32, ly: f32| -> mq::Vec3 {
-        let rx = lx * cos - ly * sin;
-        let ry = lx * sin + ly * cos;
-        mq::vec3(x + rx, y + ry, 0.0)
+    let hw = w * 0.5;
+    let hh = h * 0.5;
+    // Define vertices relative to center (0,0): TL, TR, BR, BL
+    let (v_tl, v_tr, v_br, v_bl) = if rot == 0.0 {
+        (
+            mq::vec3(x - hw, y - hh, 0.0),
+            mq::vec3(x + hw, y - hh, 0.0),
+            mq::vec3(x + hw, y + hh, 0.0),
+            mq::vec3(x - hw, y + hh, 0.0),
+        )
+    } else {
+        let (sin, cos) = rot.sin_cos();
+        let transform = |lx: f32, ly: f32| -> mq::Vec3 {
+            let rx = lx * cos - ly * sin;
+            let ry = lx * sin + ly * cos;
+            mq::vec3(x + rx, y + ry, 0.0)
+        };
+        (
+            transform(-hw, -hh),
+            transform( hw, -hh),
+            transform( hw,  hh),
+            transform(-hw,  hh),
+        )
     };
-
-    // Define vertices relative to center (0,0)
-    // TL, TR, BR, BL
-    let v_tl = transform(-w * 0.5, -h * 0.5);
-    let v_tr = transform( w * 0.5, -h * 0.5);
-    let v_br = transform( w * 0.5,  h * 0.5);
-    let v_bl = transform(-w * 0.5,  h * 0.5);
 
     
 

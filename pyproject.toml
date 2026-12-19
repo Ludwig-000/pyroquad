@@ -8,14 +8,12 @@ keywords = ["Game Engine", "Rust", "Low Level","Macroquad", "2D Render", "3D Ren
 
 [tool.maturin]
 module-name = "pyroquad._pyroquad"
-include = ["pyroquad.pyi"]
-abi3 = true
 python-source = "src/python"
 
 
 [build-system]
 requires = ["maturin>=1.0"]
-build-backend = "maturin.build"
+build-backend = "maturin"
 
 
 [project.urls]

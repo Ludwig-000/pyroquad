@@ -516,13 +516,11 @@ fn attach_depth_stencil(pass: miniquad::RenderPass, width: u32, height: u32, sam
     }
 }
 
-/// Executes exactly one command.
-///
-/// Only a handful of arms ever `.await` - `NextFrame` and the asset loads.
-/// Every other command completes on the first poll, which is what lets the
-/// browser build run queries straight off the Python stack.
+/// Executes any synchronous command inline without constructing an async
+/// future. Returns `Some(command)` only for the handful of arms that `.await`
+/// (`NextFrame` and asset loads), which [`dispatch_async`] handles.
 #[inline(always)]
-pub async fn dispatch(command: Command, st: &mut EngineState) {
+pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> {
             match command {
                 Command::LoadMaterial { vertex, frag, sender , name, uniform_desc, textures, pipeline_params} => {
                     
@@ -592,9 +590,13 @@ pub async fn dispatch(command: Command, st: &mut EngineState) {
                 Command::SimulateMouseWithTouch(option)=>{
                     mq::simulate_mouse_with_touch(option);
                 }
-                Command::LoadTTFFOnt { path, sender }=>{
-                    let font  = mq::load_ttf_font(&path).await;
-                    let _ = sender.send( font.map_err(Into::into ) );
+                cmd @ (Command::LoadTTFFOnt { .. }
+                | Command::LoadImage { .. }
+                | Command::NextFrame { .. }
+                | Command::LoadSound { .. }
+                | Command::LoadSoundFromBytes { .. }
+                | Command::LoadFile { .. }) => {
+                    return Some(cmd);
                 }
                 Command::LoadTTFFontFromBytes { bytes, sender }=>{
                     let _ = sender.send( mq::load_ttf_font_from_bytes(&bytes).map_err(Into::into ));
@@ -955,21 +957,11 @@ pub async fn dispatch(command: Command, st: &mut EngineState) {
                 
         
         
-                Command::LoadImage { path,sender} => {
-                    let result = async {
-                    let bytes = mq::load_file(&path).await?;
-                    
-                    let image = mq::Image::from_file_with_format(&bytes, None)?;
-                    Ok(image)
-                }.await;
-        
-                    let _ = sender.send(result);
-                }
                 Command::GetScreenData { sender }=>{
                     #[cfg(target_os = "emscripten")]
                     if let Some(res) = crate::web::offscreen_screen_data() {
                         let _ = sender.send(res);
-                        return;
+                        return None;
                     }
                     let res = read_screen_pixels();
                     let _ = sender.send(res);
@@ -994,20 +986,6 @@ pub async fn dispatch(command: Command, st: &mut EngineState) {
                 }
                 Command::ScreenDpiScale(sender)=> {
                     let _ = sender.send(  mq::screen_dpi_scale() );
-                }
-        
-                Command::NextFrame{physics_step, sender} => {
-                    mq::next_frame().await;
-                    st.shader_manager.garbage_collect();
-                    st.shader_manager.new_frame_shader_update();
-                    crate::engine::FrameInfo::update_frame_info();
-
-                    let _ = sender.send(());
-                    
-                    if let Some(physics_step)  = physics_step{
-                        st.object_storage.step_physics(physics_step);
-                    }
-                    mq::clear_background(BLACK); // 3d rendering is bugged if we don't clear.
                 }
             
                 Command::DrawText { 
@@ -1066,36 +1044,6 @@ pub async fn dispatch(command: Command, st: &mut EngineState) {
                     let render_target = new_render_target(width, height, params.unwrap_or_default());
                     let _ = sender.send(PArc::new(render_target));
                 }
-                Command::LoadSound { path ,sender} => {
-                    let result = async {
-                        let data = macroquad::prelude::load_file(&path).await?;
-        
-                        //converts .mp3 to .wav
-                        let secured_data  = crate::engine::AudioConverter::ensure_wav(data).map_err(|e| {
-                        e.with_context(format!(" path: {path}"))
-                        }  )?;
-        
-                        let sound = au::load_sound_from_bytes(&secured_data).await?;
-                        Ok(sound)
-                    }.await;
-                    let result = result.map( PArc::new );
-                
-                    let _ = sender.send(result);
-                }
-                Command::LoadSoundFromBytes { data ,sender} => {
-        
-                    let result: Result<_, PError> = async {
-                        //converts .mp3 to .wav
-                        let secured_data  = crate::engine::AudioConverter::ensure_wav(data)?;
-        
-                        let sound = au::load_sound_from_bytes(&secured_data).await?;
-                        Ok(sound)
-                    }.await;
-                
-                    let result = result.map( PArc::new );
-                    let _ = sender.send(result);
-                }
-                
                 Command::PlaySound { sound, params } => {
                     au::play_sound(&sound, params);
                 }
@@ -1109,13 +1057,6 @@ pub async fn dispatch(command: Command, st: &mut EngineState) {
                     au::set_sound_volume(&sound, volume);
                 }
         
-                Command::LoadFile { path ,sender} => {
-        
-                    let result = mq::load_file(&path).await.map_err(Into::into);
-                    let _ = sender.send(result);
-        
-                }
-        
                 Command::DropThisItem(_drop)=>{}
                 Command::PopCameraState => CameraManager::pop_camera_state(),
                 Command::PushCameraState => CameraManager:: push_camera_state(),
@@ -1123,9 +1064,79 @@ pub async fn dispatch(command: Command, st: &mut EngineState) {
                     let res  = CameraManager::camera_font_scale(world_font_size);
                     let _ = sender.send(res);
                 }
-        
-                
             }
+            None
+}
+
+/// Executes the handful of commands that actually `.await` (`NextFrame` and
+/// asset loads). Kept separate from [`dispatch_sync`] so synchronous draw and
+/// query commands on WASM never allocate an async `Future`.
+pub async fn dispatch_async(command: Command, st: &mut EngineState) {
+    match command {
+        Command::LoadTTFFOnt { path, sender } => {
+            let font = mq::load_ttf_font(&path).await;
+            let _ = sender.send(font.map_err(Into::into));
+        }
+        Command::LoadImage { path, sender } => {
+            let result = async {
+                let bytes = mq::load_file(&path).await?;
+                let image = mq::Image::from_file_with_format(&bytes, None)?;
+                Ok(image)
+            }
+            .await;
+            let _ = sender.send(result);
+        }
+        Command::NextFrame { physics_step, sender } => {
+            mq::next_frame().await;
+            st.shader_manager.garbage_collect();
+            st.shader_manager.new_frame_shader_update();
+            crate::engine::FrameInfo::update_frame_info();
+
+            let _ = sender.send(());
+
+            if let Some(physics_step) = physics_step {
+                st.object_storage.step_physics(physics_step);
+            }
+            mq::clear_background(BLACK); // 3d rendering is bugged if we don't clear.
+        }
+        Command::LoadSound { path, sender } => {
+            let result = async {
+                let data = macroquad::prelude::load_file(&path).await?;
+                // converts .mp3 to .wav
+                let secured_data = crate::engine::AudioConverter::ensure_wav(data)
+                    .map_err(|e| e.with_context(format!(" path: {path}")))?;
+                let sound = au::load_sound_from_bytes(&secured_data).await?;
+                Ok(sound)
+            }
+            .await;
+            let _ = sender.send(result.map(PArc::new));
+        }
+        Command::LoadSoundFromBytes { data, sender } => {
+            let result: Result<_, PError> = async {
+                // converts .mp3 to .wav
+                let secured_data = crate::engine::AudioConverter::ensure_wav(data)?;
+                let sound = au::load_sound_from_bytes(&secured_data).await?;
+                Ok(sound)
+            }
+            .await;
+            let _ = sender.send(result.map(PArc::new));
+        }
+        Command::LoadFile { path, sender } => {
+            let result = mq::load_file(&path).await.map_err(Into::into);
+            let _ = sender.send(result);
+        }
+        other => {
+            let _ = dispatch_sync(other, st);
+        }
+    }
+}
+
+/// Executes one command (sync fast path, falling back to async only when needed).
+#[inline(always)]
+pub async fn dispatch(command: Command, st: &mut EngineState) {
+    if let Some(async_cmd) = dispatch_sync(command, st) {
+        dispatch_async(async_cmd, st).await;
+    }
 }
 
 /// processes commands that rely on the macroquad engine

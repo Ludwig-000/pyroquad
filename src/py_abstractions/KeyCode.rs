@@ -6,8 +6,8 @@ use pyo3::prelude::*;
 
 
 
-#[cfg_attr(feature = "abi_314", pyclass(eq, hash, frozen, immutable_type, from_py_object))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(eq, hash, frozen, from_py_object))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(eq, hash, frozen, immutable_type, from_py_object))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(eq, hash, frozen, from_py_object))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KeyCode {
     Space = 0x0020,

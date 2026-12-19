@@ -25,9 +25,9 @@ pyo3 = { version = "=0.29.2", features = ["extension-module", "multiple-pymethod
 
 crossbeam = "=0.8.4" # used for the main Command Queue inside lib.rs
 
-glam = { version = "=0.27.0", features = ["scalar-math"] } # used for vector maths.
+glam = "=0.27.0" # used for vector maths.
 
-rapier3d = { version = "=0.35.3", features = ["parallel", "simd8"] } # used for 3d physics
+rapier3d = "=0.35.3" # used for 3d physics (parallel + simd8 enabled on native below)
 
 slotmap = "=1.0.7" # fast hasher for object management. slopmap~ <3
 
@@ -59,24 +59,22 @@ default-features = false
 features = ["png", "jpeg", "webp"]
 
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
 #### TODO! reqwest is evil and is pulling in TOKIO, which is NOT WASM COMPATIBLE.
 #### Write own web-request framework, or find a working one. i literally only need it for 1 function.!!!
 reqwest = { version = "=0.13.4", features = ["blocking"] } # used for runtime-downloading assets.
+rapier3d = { version = "=0.35.3", features = ["parallel", "simd8"] }
 
 
 
 
 # this whole block soely exists to detect if the mouse is inside the window.
 # TODO: find a pre-built solution ASAP!
-[target.'cfg(target_arch = "windows")'.dependencies]
-[dependencies.windows-sys]
+[target.'cfg(target_os = "windows")'.dependencies.windows-sys]
 version = "0.59"
 features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
-    "Win32_Security",
-    "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
 ]
@@ -87,16 +85,11 @@ corosensei = "=0.3.4" # the engine shares the main thread with Python, on its ow
 [target.'cfg(target_os = "linux")'.dependencies]
 x11 = { version = "2.21", features = ["xlib"] }
 libc = "0.2"
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3", features = [ "Window","Document","Element","MouseEvent","DomRect" ] }
-wasm-bindgen = "0.2"
-
-ehttp = "0.5" # wasm replacement for http
 
 
 
 # compile using:
-# maturin build --release --features abi_314 --no-default-features
+# maturin build --release --features abi_314
 [features]
 
 # every maturin build passes one of the abi_* features, so they also turn on pyo3's

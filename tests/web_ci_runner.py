@@ -108,7 +108,15 @@ def build() -> None:
         raise RuntimeError("emcc not found (set EMSDK / EMCC or put emcc on PATH)")
     env = dict(os.environ, PYO3_CROSS_PYTHON_VERSION="3.14", EMCC=emcc,
                CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER=emcc,
-               CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS="-C link-arg=-sSIDE_MODULE=2")
+               CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS=(
+                   "-C link-arg=-sSIDE_MODULE=2 "
+                   "-C target-feature=+bulk-memory,+nontrapping-fptoint,+sign-ext,+simd128 "
+                   "-C link-arg=-O3 -C link-arg=-msimd128"
+               ),
+               CARGO_PROFILE_RELEASE_OPT_LEVEL="3",
+               CARGO_PROFILE_RELEASE_LTO="thin",
+               CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1",
+               CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS="false")
     cmd = ["cargo", "build", "--target", "wasm32-unknown-emscripten", "--release", "--features", "abi_314"]
     print(f"emcc: {emcc}\n> {' '.join(cmd)}", flush=True)
     if subprocess.call(cmd, cwd=ROOT, env=env) != 0:

@@ -46,6 +46,12 @@ impl<T: Send + Sync + 'static> Drop for PArc<T> {
         let arc = unsafe { ManuallyDrop::take(&mut self.item) };
 
         if let Some(inner) = Arc::into_inner(arc) {
+            // In the browser there is only one thread, so dropping directly
+            // avoids both heap-boxing and re-entering `ENGINE_STATE`.
+            #[cfg(target_os = "emscripten")]
+            drop(inner);
+
+            #[cfg(not(target_os = "emscripten"))]
             COMMAND_QUEUE.push(Command::DropThisItem(Box::new(inner)));
         }
     }

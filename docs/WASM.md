@@ -209,7 +209,7 @@ For iterating on the Rust side, skipping the wheel is faster and works anywhere.
 rustflags` returns above:
 
 ```bash
-RUSTFLAGS="-C link-arg=-sSIDE_MODULE=2" PYO3_CROSS_PYTHON_VERSION=3.14 \
+CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS="-C link-arg=-sSIDE_MODULE=2" PYO3_CROSS_PYTHON_VERSION=3.14 \
   cargo build --target wasm32-unknown-emscripten --release --features abi_314
 ```
 
@@ -428,9 +428,10 @@ displayed frame, pinned to the display's refresh rate.
   browser; Firefox and Safari have not shipped it. There is no workaround that
   keeps the API synchronous other than Asyncify, which would mean rebuilding
   Pyodide and paying a large size/speed cost.
-* **`set_fullscreen(True)` at startup is ignored**, as it is for any web page:
-  browsers only grant fullscreen from a user gesture. The rejected promise is
-  swallowed rather than logged.
+* **`Config(fullscreen=True)` / `set_fullscreen(True)` waits for a user gesture when needed:**
+  browsers only grant fullscreen from a user gesture, so a fullscreen request at
+  startup is automatically deferred to the first click, tap, or key press on the
+  page, and `fullscreenchange` resizes the canvas to match.
 * **Physics, meshes and custom shaders are untested on the web.** They compile
   and are wired through the same `dispatch`, and `rapier3d` is pure Rust, but the
   example game does not exercise them. `rapier3d`'s `parallel` feature pulls in

@@ -73,6 +73,13 @@ impl Rectangle{
 
 
     pub fn draw(&self){
+        #[cfg(target_os = "emscripten")]
+        if crate::py_abstractions::py_functions::ENGINE_CURRENTLY_ACTIVE
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            crate::web::draw_2d_direct(|| crate::engine::Objects::TwoDObjects::draw_rect(self));
+            return;
+        }
         COMMAND_QUEUE.push(  Command::DrawRectangleFromPyClass(self.partial_clone()));
     }
 

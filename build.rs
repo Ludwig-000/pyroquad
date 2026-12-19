@@ -38,7 +38,7 @@ fn main() {
         .arg(&obj)
         // -fPIC is mandatory: the result is linked into an Emscripten SIDE_MODULE.
         .arg("-fPIC")
-        .arg("-O2")
+        .arg("-O3")
         .arg("-Wall")
         .status()
         .unwrap_or_else(|e| panic!("failed to run {}: {e}", emcc.display()));

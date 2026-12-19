@@ -95,9 +95,13 @@ pub fn activate_engine( conf: Option<Config>) -> PyResult<()>{
             crate::engine::CoreLoop::proccess_commands_loop().await;
         });
 
+        if conf.fullscreen {
+            macroquad::miniquad::window::set_fullscreen(true);
+        }
+
         // initializes stuff
         crate::web::frame_now();
-        crate::web::offscreen_begin();
+        crate::web::offscreen_begin(conf.sample_count);
 
         return Ok(());
     }
@@ -742,6 +746,24 @@ pub fn set_pc_assets_folder(path: String){
 /// 
 #[pyfunction]
 pub fn batch_draw_shapes<'py>(input: Vec<Shape<'py>>){
+    #[cfg(target_os = "emscripten")]
+    if ENGINE_CURRENTLY_ACTIVE.load(Ordering::Relaxed) {
+        crate::web::draw_2d_direct(|| {
+            for shape in input {
+                match shape {
+                    Shape::Circ(c) => {
+                        let c: PyRef<'_, super::structs::TwoDObjects::Circle::Circle> = c.borrow();
+                        crate::engine::Objects::TwoDObjects::draw_circle(&c);
+                    }
+                    Shape::Rect(r) => {
+                        let r: PyRef<'_, super::structs::TwoDObjects::Rectangle::Rectangle> = r.borrow();
+                        crate::engine::Objects::TwoDObjects::draw_rect(&r);
+                    }
+                }
+            }
+        });
+        return;
+    }
     for shape in input{
         match shape{
             Shape::Circ(c)=> {

@@ -51,6 +51,13 @@ impl Circle{
         Circle { position, rotation, radius, color, sides: 20,texture, function_key: None }
     }
     pub fn draw(&self){
+        #[cfg(target_os = "emscripten")]
+        if crate::py_abstractions::py_functions::ENGINE_CURRENTLY_ACTIVE
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            crate::web::draw_2d_direct(|| crate::engine::Objects::TwoDObjects::draw_circle(self));
+            return;
+        }
         COMMAND_QUEUE.push(  Command::DrawCircleFromPyClass(self.partial_clone()));
     }
 

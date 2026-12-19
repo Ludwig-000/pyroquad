@@ -47,6 +47,7 @@ pub unsafe fn get_mouse_state_info() -> (f32, f32, bool) {
 
 
 #[cfg(target_os = "macos")]
+#[allow(unexpected_cfgs)]
 pub unsafe fn get_mouse_state_info() -> (f32, f32, bool) {
     use cocoa::appkit::{NSApp, NSEvent};
     use cocoa::base::{id, nil};

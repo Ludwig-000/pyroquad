@@ -19,8 +19,8 @@ use crate::engine::Objects::ObjectManagement::ObjectStorage::ObjectKey;
 
 /// Physics that are bound to a Dynamic 3D object.
 /// This class can only be used by making a Dynamic 3D object, and accessing it's 'physics' field.
-#[cfg_attr(feature = "abi_314", pyclass(frozen, immutable_type))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(frozen))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(frozen, immutable_type))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(frozen))]
 pub struct Physics{
     pub identity: Py<PyWeakref>,
     pub handle: ObjectKey

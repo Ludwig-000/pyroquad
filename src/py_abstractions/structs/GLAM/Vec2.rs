@@ -11,8 +11,8 @@ use pyo3::prelude::*;
 // A python abstraction for the Vec2 struct from the GLAM crate.
 // This file implements all functionality from Glam, replacing uses of BVec2, Vec2 and Vec3 with the pyabstracted versions.
 //
-#[cfg_attr(feature = "abi_314", pyclass(eq,str,frozen, immutable_type, from_py_object))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(eq,str,frozen, from_py_object))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(eq,str,frozen, immutable_type, from_py_object))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(eq,str,frozen, from_py_object))]
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Vec2 {

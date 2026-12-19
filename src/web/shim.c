@@ -432,7 +432,7 @@ EM_JS(void, pq_js_init_webgl, (int version), {
         alpha: true,
         depth: true,
         stencil: true,
-        antialias: true,
+        antialias: false,
         premultipliedAlpha: true,
         preserveDrawingBuffer: false,
         powerPreference: "high-performance",
@@ -595,6 +595,14 @@ EM_JS(void, pq_js_run_animation_loop, (int blocking), {
         canvas.addEventListener("touchcancel", touch_handler(13), { passive: false });
 
         window.addEventListener("resize", function () { P.resize_canvas(true); });
+        var onFullscreenChange = function () {
+            if (document.fullscreenElement || document.webkitFullscreenElement) {
+                if (P._disarm_fullscreen) { P._disarm_fullscreen(); }
+            }
+            P.resize_canvas(true);
+        };
+        document.addEventListener("fullscreenchange", onFullscreenChange);
+        document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
         window.addEventListener("copy", function (e) {
             if (P.clipboard != null) {
@@ -684,18 +692,96 @@ EM_JS(void, pq_js_sapp_set_cursor, (const unsigned char *ptr, size_t len), {
 });
 
 EM_JS(int, pq_js_sapp_is_fullscreen, (void), {
-    var el = document.fullscreenElement;
+    var el = document.fullscreenElement || document.webkitFullscreenElement;
     return (el != null && el === globalThis.__PQ.canvas()) ? 1 : 0;
 });
 
 EM_JS(void, pq_js_sapp_set_fullscreen, (int fullscreen), {
-    var canvas = globalThis.__PQ.canvas();
-    /* Browsers only grant fullscreen from a user gesture; a game asking for it
-     * at startup gets a rejected promise, which is not worth reporting. */
-    try {
-        var p = fullscreen ? canvas.requestFullscreen() : document.exitFullscreen();
-        if (p && p.catch) { p.catch(function () {}); }
-    } catch (e) {}
+    var P = globalThis.__PQ;
+    var events = ["pointerdown", "mousedown", "click", "touchend", "keydown"];
+
+    if (!P._disarm_fullscreen) {
+        P._want_fullscreen = false;
+        P._fs_armed = false;
+        P._fs_pending = false;
+        P._exit_fullscreen = function () {
+            var cur = document.fullscreenElement || document.webkitFullscreenElement;
+            var exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (cur && exit) {
+                try {
+                    var ep = exit.call(document);
+                    if (ep && ep.catch) { ep.catch(function () {}); }
+                } catch (e) {}
+            }
+        };
+        P._disarm_fullscreen = function () {
+            if (!P._fs_armed) { return; }
+            P._fs_armed = false;
+            for (var i = 0; i < events.length; i++) {
+                document.removeEventListener(events[i], P._on_fs_gesture, true);
+            }
+        };
+        P._arm_fullscreen = function () {
+            if (P._fs_armed || !P._want_fullscreen) { return; }
+            P._fs_armed = true;
+            for (var i = 0; i < events.length; i++) {
+                document.addEventListener(events[i], P._on_fs_gesture, true);
+            }
+        };
+        /* Browsers only grant fullscreen from a user gesture. Try right away
+         * (succeeds when called from an active gesture), and if rejected,
+         * defer to the next click/tap/key so Config(fullscreen=True) works. */
+        P._try_enter_fullscreen = function () {
+            if (!P._want_fullscreen || P._fs_pending) { return; }
+            var c = P.canvas();
+            var cur = document.fullscreenElement || document.webkitFullscreenElement;
+            if (cur === c) { P._disarm_fullscreen(); return; }
+            var enabled = (typeof document.fullscreenEnabled === "boolean")
+                ? document.fullscreenEnabled
+                : document.webkitFullscreenEnabled;
+            if (enabled === false) {
+                P._want_fullscreen = false;
+                P._disarm_fullscreen();
+                return;
+            }
+            var req = c.requestFullscreen || c.webkitRequestFullscreen;
+            if (!req) { P._want_fullscreen = false; P._disarm_fullscreen(); return; }
+            P._fs_pending = true;
+            try {
+                var p = req.call(c);
+                if (p && p.then) {
+                    p.then(function () {
+                        P._fs_pending = false;
+                        P._disarm_fullscreen();
+                        if (!P._want_fullscreen) { P._exit_fullscreen(); }
+                    }, function () {
+                        P._fs_pending = false;
+                        if (P._want_fullscreen) { P._arm_fullscreen(); }
+                    });
+                } else {
+                    P._fs_pending = false;
+                    P._disarm_fullscreen();
+                }
+            } catch (e) {
+                P._fs_pending = false;
+                if (P._want_fullscreen) { P._arm_fullscreen(); }
+            }
+        };
+        P._on_fs_gesture = function (e) {
+            if (!P._want_fullscreen) { P._disarm_fullscreen(); return; }
+            if (e && e.type === "keydown" && e.key === "Escape") { return; }
+            P._try_enter_fullscreen();
+        };
+    }
+
+    if (fullscreen) {
+        P._want_fullscreen = true;
+        P._try_enter_fullscreen();
+    } else {
+        P._want_fullscreen = false;
+        P._disarm_fullscreen();
+        P._exit_fullscreen();
+    }
 });
 
 EM_JS(void, pq_js_sapp_set_window_size, (unsigned int w, unsigned int h), {

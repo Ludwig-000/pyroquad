@@ -7,8 +7,8 @@ use crate::py_assert;
 
 
 /// An immutable Boolean Vector with 2 elements: x,y.
-#[cfg_attr(feature = "abi_314", pyclass(eq,str,hash,frozen, immutable_type, from_py_object))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(eq,str,hash,frozen, from_py_object))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(eq,str,hash,frozen, immutable_type, from_py_object))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(eq,str,hash,frozen, from_py_object))]
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq,Debug,Eq, Hash)]
 pub struct BVec2 {

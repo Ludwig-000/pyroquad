@@ -36,8 +36,8 @@ use crate::py_assert;
 ///
 /// The resulting perspective project can be use to transform 3D vectors as points with
 /// perspective correction using the `project_point3()` convenience method.
-#[cfg_attr(feature = "abi_314", pyclass(eq,str,frozen, immutable_type, from_py_object))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(eq,str,frozen, from_py_object))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(eq,str,frozen, immutable_type, from_py_object))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(eq,str,frozen, from_py_object))]
 #[repr(C)]
 #[derive(Clone,Copy,PartialEq,Debug)]
 pub struct Mat4 {

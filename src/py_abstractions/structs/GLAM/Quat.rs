@@ -17,8 +17,8 @@ use crate::py_abstractions::UniformType::EulerRot;
 /// This quaternion is intended to be of unit length but may denormalize due to
 /// floating point "error creep" which can occur when successive quaternion
 /// operations are applied.
-#[cfg_attr(feature = "abi_314", pyclass(eq,str,frozen, immutable_type, from_py_object))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(eq,str,frozen, from_py_object))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(eq,str,frozen, immutable_type, from_py_object))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(eq,str,frozen, from_py_object))]
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq,Debug)]
 pub struct Quat {

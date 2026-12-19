@@ -56,7 +56,8 @@ use macroquad::miniquad;
 use macroquad::prelude as mq;
 use pyo3::prelude::*;
 
-use crate::engine::CoreLoop::{dispatch, COMMAND_QUEUE, Command, EngineState};
+use crate::engine::CoreLoop::{dispatch_async, dispatch_sync, COMMAND_QUEUE, Command, EngineState};
+use crate::engine::SHADERS::shader_manager::Premade_Shader_Type;
 
 // ---------------------------------------------------------------------------
 // shim.c
@@ -247,6 +248,7 @@ fn with_state<R>(f: impl FnOnce(&mut EngineState) -> R) -> R {
 /// what makes macroquad flush and present.
 pub async fn engine_loop() {
     loop {
+        let mut drew_in_loop = false;
         while let Some(command) = COMMAND_QUEUE.pop() {
             match command {
                 Command::NextFrame { physics_step, sender } => {
@@ -264,7 +266,8 @@ pub async fn engine_loop() {
 
                     let _ = sender.send(());
 
-                    offscreen_present();
+                    offscreen_present(drew_in_loop);
+                    drew_in_loop = false;
 
                     // No `clear_background` after the yield, unlike natively:
                     // `offscreen_after_frame` clears the screen instead.
@@ -279,12 +282,12 @@ pub async fn engine_loop() {
                     // Inside a frame there is no way to hand the browser a turn,
                     // so an asset load that has to wait for its fetch fails.
                     with_state(|state| {
-                        let mut future = Box::pin(dispatch(other, state));
                         assert!(
-                            poll_once(&mut future).is_some(),
+                            dispatch_sync(other, state).is_none(),
                             "pyroquad: an asset load was requested before activate_engine()",
                         );
                     });
+                    drew_in_loop = true;
                 }
             }
         }
@@ -296,8 +299,29 @@ pub async fn engine_loop() {
 
 /// Executes a command immediately, off the Python stack rather than inside a
 /// frame. See the module docs for why.
+///
+/// Synchronous commands (all draw calls, queries, and object updates) execute
+/// straight on the stack via [`dispatch_sync`] with zero heap allocation; only
+/// the async asset-load commands allocate a boxed future.
 pub fn run_now(command: Command) {
-    with_state(|state| block_on(Box::pin(dispatch(command, state))));
+    with_state(|state| {
+        if let Some(async_cmd) = dispatch_sync(command, state) {
+            block_on(Box::pin(dispatch_async(async_cmd, state)));
+        }
+    });
+}
+
+/// Runs a 2D draw closure directly against the engine state on Emscripten,
+/// setting the default shader once without cloning shapes or constructing
+/// `Command` enums.
+#[inline]
+pub fn draw_2d_direct<R>(f: impl FnOnce() -> R) -> R {
+    with_state(|state| {
+        state
+            .shader_manager
+            .set_desired_builtin_shader(Premade_Shader_Type::None, &None);
+        f()
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -309,32 +333,38 @@ pub fn run_now(command: Command) {
 /// Built from raw miniquad objects rather than `mq::render_target_ex`, for two
 /// reasons. macroquad gives *every* render target a resolve attachment, and
 /// miniquad resolves in `end_render_pass` - which `QuadGl::draw` calls once per
-/// draw call, so that would be a full-size blit per draw call. And it keeps the
-/// copy to the canvas out of macroquad's draw list, so presenting touches no
-/// camera, material, viewport or depth state.
+/// draw call, so that would be a full-size blit per draw call. And presenting
+/// via a direct `glBlitFramebuffer` into the default canvas framebuffer (0)
+/// avoids both an intermediate resolve texture and a fullscreen blit shader,
+/// while touching no camera, material, viewport or depth state.
 struct OffscreenFrame {
     width: u32,
     height: u32,
+    sample_count: i32,
     targets: Targets,
-    blit_pipeline: miniquad::Pipeline,
-    blit_bindings: miniquad::Bindings,
     /// The pass that was active when [`offscreen_present`] took it away so that
     /// `end_frame()`'s UI pass lands on the canvas.
     saved_pass: Option<miniquad::RenderPass>,
 }
 
+/// Optional single-sampled resolve target allocated lazily only when
+/// `get_screen_data()` is called on a multisampled `OffscreenFrame`.
+struct ResolveTarget {
+    texture: miniquad::TextureId,
+    pass: miniquad::RenderPass,
+    draw_fb: u32,
+}
+
 /// The size-dependent half of [`OffscreenFrame`], rebuilt when the canvas resizes.
 struct Targets {
-    /// What draws are redirected into. Multisampled.
+    /// What draws are redirected into. Single-sampled when `sample_count == 1`,
+    /// multisampled when `sample_count > 1`.
     pass: miniquad::RenderPass,
-    /// The single-sampled texture that [`OffscreenFrame::resolve`] blits `pass`
-    /// into, and that gets copied to the canvas.
-    texture: miniquad::TextureId,
-    resolve_pass: miniquad::RenderPass,
-    /// The GL framebuffers of `pass` and `resolve_pass`. The resolve is done by
-    /// hand, once per frame, for the reason in the [`OffscreenFrame`] docs.
+    /// Color attachment of `pass` (a real `GL_TEXTURE_2D` when `sample_count == 1`,
+    /// or a multisampled renderbuffer when `sample_count > 1`).
+    color: miniquad::TextureId,
+    /// The GL framebuffer of `pass`. Presented directly to default framebuffer `0`.
     read_fb: u32,
-    draw_fb: u32,
     /// A raw GL depth-stencil renderbuffer attached to `pass`, because miniquad
     /// 0.4.8 can do neither of the two things needed here: its `Depth` format is
     /// 16 bit (the canvas has 24 bit + stencil, and pyroquad's default
@@ -342,81 +372,41 @@ struct Targets {
     /// `new_render_pass_mrt` unwraps a multisampled depth attachment as a
     /// texture and panics.
     depth_stencil: u32,
+    /// Lazily allocated only if `offscreen_screen_data()` is called with MSAA on.
+    resolve: Option<ResolveTarget>,
 }
-
-/// What the canvas' `antialias: true` gives in practice. WebGL2 guarantees
-/// `MAX_SAMPLES >= 4`.
-const SAMPLE_COUNT: i32 = 4;
 
 const GL_DEPTH24_STENCIL8: u32 = 0x88F0;
 const GL_DEPTH_STENCIL_ATTACHMENT: u32 = 0x821A;
+const GL_MAX_SAMPLES: u32 = 0x8D57;
 
-const BLIT_VERTEX: &str = r#"#version 100
-attribute vec2 in_pos;
-varying highp vec2 uv;
-void main() {
-    uv = in_pos * 0.5 + 0.5;
-    gl_Position = vec4(in_pos, 0.0, 1.0);
+fn choose_sample_count(requested: i32) -> i32 {
+    if requested <= 1 {
+        return 1;
+    }
+    let mut max_samples: i32 = 0;
+    unsafe { macroquad::miniquad::gl::glGetIntegerv(GL_MAX_SAMPLES, &mut max_samples) };
+    if max_samples <= 1 {
+        return 1;
+    }
+    // Cap at 4x (matching the browser canvas' own `antialias: true` ceiling)
+    // so requesting high counts like `sample_count=10` doesn't blow up 4K HiDPI
+    // VRAM/fillrate with 8x/16x MSAA.
+    let capped = requested.min(max_samples).min(4) as u32;
+    (1u32 << (31 - capped.leading_zeros())) as i32
 }
-"#;
-
-const BLIT_FRAGMENT: &str = r#"#version 100
-precision highp float;
-varying highp vec2 uv;
-uniform sampler2D tex;
-void main() {
-    gl_FragColor = texture2D(tex, uv);
-}
-"#;
 
 impl OffscreenFrame {
-    fn new(ctx: &mut dyn miniquad::RenderingBackend) -> Self {
-        use miniquad::*;
-
-        // One triangle that covers clip space. The canvas and the target share
-        // GL's bottom-left origin, so uv = position needs no flip.
-        let vertices: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
-        let indices: [u16; 3] = [0, 1, 2];
-        let vertex_buffer = ctx.new_buffer(
-            BufferType::VertexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&vertices),
-        );
-        let index_buffer = ctx.new_buffer(
-            BufferType::IndexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&indices),
-        );
-        let shader = ctx
-            .new_shader(
-                ShaderSource::Glsl { vertex: BLIT_VERTEX, fragment: BLIT_FRAGMENT },
-                ShaderMeta {
-                    uniforms: UniformBlockLayout { uniforms: vec![] },
-                    images: vec!["tex".to_string()],
-                },
-            )
-            .expect("offscreen blit shader");
-        let blit_pipeline = ctx.new_pipeline(
-            &[BufferLayout::default()],
-            &[VertexAttribute::new("in_pos", VertexFormat::Float2)],
-            shader,
-            PipelineParams::default(),
-        );
-
+    fn new(ctx: &mut dyn miniquad::RenderingBackend, requested_samples: i32) -> Self {
+        let sample_count = choose_sample_count(requested_samples);
         let (width, height) = physical_screen_size();
-        let targets = Targets::new(ctx, width, height);
-        let texture = targets.texture;
+        let targets = Targets::new(ctx, width, height, sample_count);
 
         Self {
             width,
             height,
+            sample_count,
             targets,
-            blit_pipeline,
-            blit_bindings: Bindings {
-                vertex_buffers: vec![vertex_buffer],
-                index_buffer,
-                images: vec![texture],
-            },
             saved_pass: None,
         }
     }
@@ -429,25 +419,38 @@ impl OffscreenFrame {
         }
         let old = self.targets.pass;
         self.targets.delete(ctx);
-        self.targets = Targets::new(ctx, width, height);
+        self.targets = Targets::new(ctx, width, height, self.sample_count);
         self.width = width;
         self.height = height;
-        self.blit_bindings.images[0] = self.targets.texture;
         Some(old)
     }
 
-    fn resolve(&self) {
+    /// Blits `targets.read_fb` straight into `draw_fb` (where `0` is the
+    /// single-sampled `RGBA8` canvas backbuffer).
+    fn blit_to(&self, draw_fb: u32) {
         use macroquad::miniquad::gl::*;
 
         let (w, h) = (self.width as i32, self.height as i32);
         unsafe {
+            glDisable(GL_SCISSOR_TEST);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, self.targets.read_fb);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, self.targets.draw_fb);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_fb);
             glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
             // miniquad leaves the default framebuffer bound between passes
             // and binds explicitly in begin_pass, so this is all it expects.
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
+    }
+
+    /// Returns a single-sampled `TextureId` containing the current offscreen
+    /// image (resolving lazily only when MSAA is enabled).
+    fn readable_texture(&mut self, ctx: &mut dyn miniquad::RenderingBackend) -> miniquad::TextureId {
+        if self.sample_count <= 1 {
+            return self.targets.color;
+        }
+        let draw_fb = self.targets.ensure_resolve(ctx, self.width, self.height);
+        self.blit_to(draw_fb);
+        self.targets.resolve.as_ref().unwrap().texture
     }
 
     fn clear(&self, ctx: &mut dyn miniquad::RenderingBackend) {
@@ -458,19 +461,19 @@ impl OffscreenFrame {
 }
 
 impl Targets {
-    fn new(ctx: &mut dyn miniquad::RenderingBackend, width: u32, height: u32) -> Self {
+    fn new(ctx: &mut dyn miniquad::RenderingBackend, width: u32, height: u32, sample_count: i32) -> Self {
         use macroquad::miniquad::gl::*;
         use miniquad::*;
 
-        // Nearest: the copy to the canvas is exactly 1:1.
         let color_params = TextureParams {
             width,
             height,
             min_filter: FilterMode::Nearest,
             mag_filter: FilterMode::Nearest,
+            sample_count,
             ..Default::default()
         };
-        let color = ctx.new_render_texture(TextureParams { sample_count: SAMPLE_COUNT, ..color_params });
+        let color = ctx.new_render_texture(color_params);
         let pass = ctx.new_render_pass(color, None);
         let read_fb = framebuffer_of(ctx, pass);
 
@@ -478,24 +481,46 @@ impl Targets {
         unsafe {
             glGenRenderbuffers(1, &mut depth_stencil);
             glBindRenderbuffer(GL_RENDERBUFFER, depth_stencil);
-            glRenderbufferStorageMultisample(
-                GL_RENDERBUFFER, SAMPLE_COUNT, GL_DEPTH24_STENCIL8, width as i32, height as i32,
-            );
+            if sample_count > 1 {
+                glRenderbufferStorageMultisample(
+                    GL_RENDERBUFFER, sample_count, GL_DEPTH24_STENCIL8, width as i32, height as i32,
+                );
+            } else {
+                glRenderbufferStorage(
+                    GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width as i32, height as i32,
+                );
+            }
             glBindFramebuffer(GL_FRAMEBUFFER, read_fb);
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth_stencil);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
 
-        let texture = ctx.new_render_texture(color_params);
-        let resolve_pass = ctx.new_render_pass(texture, None);
-        let draw_fb = framebuffer_of(ctx, resolve_pass);
-        Self { pass, texture, resolve_pass, read_fb, draw_fb, depth_stencil }
+        Self { pass, color, read_fb, depth_stencil, resolve: None }
+    }
+
+    fn ensure_resolve(&mut self, ctx: &mut dyn miniquad::RenderingBackend, width: u32, height: u32) -> u32 {
+        if let Some(ref r) = self.resolve {
+            return r.draw_fb;
+        }
+        let texture = ctx.new_render_texture(miniquad::TextureParams {
+            width,
+            height,
+            min_filter: miniquad::FilterMode::Nearest,
+            mag_filter: miniquad::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let pass = ctx.new_render_pass(texture, None);
+        let draw_fb = framebuffer_of(ctx, pass);
+        self.resolve = Some(ResolveTarget { texture, pass, draw_fb });
+        draw_fb
     }
 
     fn delete(&mut self, ctx: &mut dyn miniquad::RenderingBackend) {
         // Deleting a pass deletes the attachments miniquad knows about.
         ctx.delete_render_pass(self.pass);
-        ctx.delete_render_pass(self.resolve_pass);
+        if let Some(r) = self.resolve.take() {
+            ctx.delete_render_pass(r.pass);
+        }
         unsafe { macroquad::miniquad::gl::glDeleteRenderbuffers(1, &self.depth_stencil) };
     }
 }
@@ -529,10 +554,10 @@ fn with_offscreen<R>(f: impl FnOnce(&mut OffscreenFrame) -> R) -> Option<R> {
 }
 
 /// Called once by `activate_engine()`, after the first frame.
-pub fn offscreen_begin() {
+pub fn offscreen_begin(sample_count: i32) {
     let frame = {
         let ctx = unsafe { mq::get_internal_gl() }.quad_context;
-        let frame = OffscreenFrame::new(ctx);
+        let frame = OffscreenFrame::new(ctx, sample_count);
         frame.clear(ctx);
         frame
     };
@@ -559,12 +584,12 @@ pub fn offscreen_flush() {
     crate::engine::CameraManager::pop_camera_state();
 }
 
-/// Inside the frame, from `NextFrame`: copies the offscreen target onto the
-/// canvas.
-fn offscreen_present() {
-    // Anything dispatched inside this frame (only commands queued before the
-    // target existed) still has to reach it before it is copied.
-    offscreen_flush();
+/// Inside the frame, from `NextFrame`: copies the offscreen target straight onto
+/// the canvas with a single `glBlitFramebuffer`.
+fn offscreen_present(needs_flush: bool) {
+    if needs_flush {
+        offscreen_flush();
+    }
 
     let gl = unsafe { mq::get_internal_gl() };
     let saved = gl.quad_gl.get_active_render_pass();
@@ -574,14 +599,7 @@ fn offscreen_present() {
 
     with_offscreen(|frame| {
         frame.saved_pass = saved;
-        frame.resolve();
-
-        let ctx = gl.quad_context;
-        ctx.begin_default_pass(miniquad::PassAction::Nothing);
-        ctx.apply_pipeline(&frame.blit_pipeline);
-        ctx.apply_bindings(&frame.blit_bindings);
-        ctx.draw(0, 3, 1);
-        ctx.end_render_pass();
+        frame.blit_to(0);
     });
 }
 
@@ -620,10 +638,10 @@ pub fn offscreen_after_frame() {
 pub fn offscreen_screen_data() -> Option<mq::Image> {
     offscreen_flush();
     with_offscreen(|frame| {
-        frame.resolve();
         let ctx = unsafe { mq::get_internal_gl() }.quad_context;
+        let tex = frame.readable_texture(ctx);
         let mut bytes = vec![0u8; frame.width as usize * frame.height as usize * 4];
-        ctx.texture_read_pixels(frame.targets.texture, &mut bytes);
+        ctx.texture_read_pixels(tex, &mut bytes);
         mq::Image { bytes, width: frame.width as u16, height: frame.height as u16 }
     })
 }

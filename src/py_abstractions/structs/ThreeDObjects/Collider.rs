@@ -18,8 +18,8 @@ use pyo3::prelude::*;
 /// ...# a dynamic object with physics and collision.
 /// >>>ColliderOptions.DYNAMIC(...)
 /// ```
-#[cfg_attr(feature = "abi_314", pyclass(frozen, immutable_type, from_py_object, eq))]
-#[cfg_attr(not(feature = "abi_314"), pyclass(frozen, from_py_object, eq))]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(frozen, immutable_type, from_py_object, eq))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(frozen, from_py_object, eq))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Collider{
 
