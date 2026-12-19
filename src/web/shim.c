@@ -720,17 +720,51 @@ EM_JS(unsigned int, pq_js_fs_load_file, (const char *ptr, unsigned int len), {
     var P = globalThis.__PQ;
     var url = UTF8ToString(ptr, len);
     var id = P.file_id_next++;
-    fetch(url).then(function (r) {
-        if (!r.ok) { throw new Error("HTTP " + r.status); }
-        return r.arrayBuffer();
-    }).then(function (buf) {
-        P.files[id] = new Uint8Array(buf);
-        P.cb.file_loaded(id);
-    }).catch(function (e) {
-        console.warn("pyroquad: failed to load", url, e);
-        P.files[id] = null;
-        P.cb.file_loaded(id);
-    });
+    if (!P._fs_queue) {
+        P._fs_queue = [];
+        P._fs_active = 0;
+        P._fs_pump = function () {
+            while (P._fs_active < 8 && P._fs_queue.length > 0) {
+                P._fs_active++;
+                var job = P._fs_queue.shift();
+                (function run(j) {
+                    var done = false;
+                    var release = function () {
+                        if (!done) { done = true; P._fs_active--; P._fs_pump(); }
+                    };
+                    Promise.resolve().then(function () {
+                        return fetch(j.url, j.attempt > 1 ? { cache: "reload" } : undefined);
+                    }).then(function (r) {
+                        if (!r.ok) {
+                            var retryable = (r.status === 408 || r.status === 429 || r.status >= 500);
+                            throw { message: "HTTP " + r.status, retryable: retryable };
+                        }
+                        return r.arrayBuffer();
+                    }).then(function (buf) {
+                        release();
+                        P.files[j.id] = new Uint8Array(buf);
+                        P.cb.file_loaded(j.id);
+                    }, function (e) {
+                        release();
+                        var retryable = !(e && e.retryable === false);
+                        if (retryable && j.attempt < 7) {
+                            var base = Math.min(200 * Math.pow(2, j.attempt - 1), 5000);
+                            var delay = Math.round(base * (0.75 + Math.random() * 0.5));
+                            j.attempt++;
+                            setTimeout(function () { P._fs_queue.unshift(j); P._fs_pump(); }, delay);
+                            return;
+                        }
+                        console.warn("pyroquad: failed to load", j.url, e);
+                        P.files[j.id] = null;
+                        P.cb.file_loaded(j.id);
+                        delete P.files[j.id];
+                    });
+                })(job);
+            }
+        };
+    }
+    P._fs_queue.push({ id: id, url: url, attempt: 1 });
+    P._fs_pump();
     return id;
 });
 
