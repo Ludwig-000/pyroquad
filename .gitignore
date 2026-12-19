@@ -53,4 +53,5 @@ emsdk/
 dist/
 .clangd
 run_web.bat
-.tests/__pycache__/
+__pycache__/
+*.pyc

@@ -1,6 +1,7 @@
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::engine::PChannel::PChannel;
@@ -13,26 +14,108 @@ use crate::py_abstractions::PFuture::{FileDataFuture};
 pub static PC_ASSET_FOLDER: LazyLock<Mutex<String>> = 
     LazyLock::new(|| Mutex::new(String::new()));
 
+/// Resolves `rel_path` relative to `folder`, rejecting path traversal and
+/// symlink escapes whenever `folder` is non-empty.
+fn resolve_asset_path_in(folder: &str, path: &str, for_write: bool) -> Result<PathBuf, String> {
+    if path.contains('\0') {
+        return Err("Asset path must not contain null bytes".to_string());
+    }
+
+    if folder.is_empty() {
+        return Ok(PathBuf::from(path));
+    }
+
+    let mut clean_rel = PathBuf::new();
+    for component in Path::new(path).components() {
+        match component {
+            Component::Normal(part) => clean_rel.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "Invalid asset path '{path}': path must stay within the configured asset folder"
+                ));
+            }
+        }
+    }
+
+    if clean_rel.as_os_str().is_empty() {
+        return Err("Asset path must not be empty".to_string());
+    }
+
+    let base = PathBuf::from(folder);
+    let joined = base.join(&clean_rel);
+
+    if let Ok(canon_base) = std::fs::canonicalize(&base) {
+        if for_write {
+            let mut ancestor = joined.as_path();
+            while !ancestor.exists() {
+                match ancestor.parent() {
+                    Some(p) if !p.as_os_str().is_empty() => ancestor = p,
+                    _ => break,
+                }
+            }
+            if ancestor.exists() {
+                let canon_ancestor = std::fs::canonicalize(ancestor)
+                    .map_err(|e| format!("Failed to resolve asset path '{path}': {e}"))?;
+                if !canon_ancestor.starts_with(&canon_base) {
+                    return Err(format!(
+                        "Invalid asset path '{path}': resolved path escapes the configured asset folder"
+                    ));
+                }
+            }
+            if let Ok(meta) = std::fs::symlink_metadata(&joined) {
+                if meta.file_type().is_symlink() {
+                    let canon_target = std::fs::canonicalize(&joined).map_err(|_| {
+                        format!(
+                            "Invalid asset path '{path}': refusing to write through broken symlink"
+                        )
+                    })?;
+                    if !canon_target.starts_with(&canon_base) {
+                        return Err(format!(
+                            "Invalid asset path '{path}': symlink target escapes the configured asset folder"
+                        ));
+                    }
+                }
+            }
+        } else if joined.exists() || std::fs::symlink_metadata(&joined).is_ok() {
+            let canon_target = std::fs::canonicalize(&joined)
+                .map_err(|e| format!("Failed to resolve asset path '{path}': {e}"))?;
+            if !canon_target.starts_with(&canon_base) {
+                return Err(format!(
+                    "Invalid asset path '{path}': symlink target escapes the configured asset folder"
+                ));
+            }
+        }
+    }
+
+    Ok(joined)
+}
+
+pub(crate) fn resolve_asset_path(path: &str, for_write: bool) -> PyResult<PathBuf> {
+    let folder = PC_ASSET_FOLDER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    resolve_asset_path_in(&folder, path, for_write).map_err(PyValueError::new_err)
+}
+
+pub(crate) fn validate_asset_path(path: &str, for_write: bool) -> PyResult<()> {
+    let _ = resolve_asset_path(path, for_write)?;
+    Ok(())
+}
+
 /// Loads a file.
 #[pyfunction]
 pub fn load_file(path: &str)-> PyResult<FileData>{
+    let resolved = resolve_asset_path(path, false)?;
 
-    let path = {
-        let folder = PC_ASSET_FOLDER.lock().unwrap();
-        if folder.is_empty() {
-            path.to_string()
-        } else {
-            format!("{}/{}", folder, path)
-        }
-    };
-
-    match std::fs::read(&path) {
+    match std::fs::read(&resolved) {
         Ok(bytes) => Ok(
             FileData { bytes }
         ),
         Err(e) => {
             Err(PError::BasicErr(
-                format!("Failed to load file {}: {}",&path, e)
+                format!("Failed to load file {}: {}", resolved.display(), e)
             ).into())
         }
     }
@@ -146,41 +229,80 @@ pub fn download_file_future(url: &str) -> PyResult<Py<FileDataFuture>> {
 /// On the web this lands in Emscripten's in-memory filesystem (MEMFS).
 #[pyfunction]
 pub fn write_to_file(contents: &FileData, path: String) -> PyResult<()> {
-    use std::path::Path;
-
-
-    let path = {
-        let folder = PC_ASSET_FOLDER.lock().unwrap();
-        if folder.is_empty() {
-            path.to_string()
-        } else {
-            format!("{}/{}", folder, path)
-        }
-    };
+    let resolved = resolve_asset_path(&path, true)?;
 
     // ensure the asset folder exists.
-    let p = Path::new(&path);
-    if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| {
-            PError::BasicErr(format!("Failed to create directory {:?}: {}", parent, e))
-        })?;
+    if let Some(parent) = resolved.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                PError::BasicErr(format!("Failed to create directory {:?}: {}", parent, e))
+            })?;
+        }
     }
 
-    std::fs::write(path.clone(), contents.bytes.clone()).map_err(|e|{
-        PError::BasicErr(format!("Failed to write to file {path}: {e}"))
+    let folder = PC_ASSET_FOLDER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if !folder.is_empty() {
+        if let (Ok(canon_base), Some(parent)) = (std::fs::canonicalize(&folder), resolved.parent()) {
+            let canon_parent = std::fs::canonicalize(parent).map_err(|e| {
+                PError::BasicErr(format!("Failed to resolve directory {:?}: {}", parent, e))
+            })?;
+            if !canon_parent.starts_with(&canon_base) {
+                return Err(PyValueError::new_err(format!(
+                    "Invalid asset path '{path}': resolved directory escapes the configured asset folder"
+                )));
+            }
+        }
+    }
+
+    std::fs::write(&resolved, &contents.bytes).map_err(|e| {
+        PError::BasicErr(format!("Failed to write to file {}: {e}", resolved.display()))
     })?;
     Ok(())
 }
 
-pub fn does_file_exist(path: &str) -> bool{
+pub fn does_file_exist(path: &str) -> bool {
+    match resolve_asset_path(path, false) {
+        Ok(resolved) => resolved.exists(),
+        Err(_) => false,
+    }
+}
 
-    let path = {
-        let folder = PC_ASSET_FOLDER.lock().unwrap();
-        if folder.is_empty() {
-            path.to_string()
-        } else {
-            format!("{}/{}", folder, path)
+#[cfg(test)]
+mod tests {
+    use super::resolve_asset_path_in;
+    use std::path::PathBuf;
+
+    #[test]
+    fn allows_nested_relative_paths_within_asset_folder() {
+        let resolved = resolve_asset_path_in("assets/TwoDGame", "sprites/hero.png", false).unwrap();
+        assert_eq!(resolved, PathBuf::from("assets/TwoDGame").join("sprites").join("hero.png"));
+
+        let cur = resolve_asset_path_in("assets/TwoDGame", "./sprites/./hero.png", true).unwrap();
+        assert_eq!(cur, PathBuf::from("assets/TwoDGame").join("sprites").join("hero.png"));
+    }
+
+    #[test]
+    fn rejects_traversal_and_absolute_paths_when_asset_folder_set() {
+        assert!(resolve_asset_path_in("assets", "../secret.txt", false).is_err());
+        assert!(resolve_asset_path_in("assets", "sub/../../secret.txt", true).is_err());
+        assert!(resolve_asset_path_in("assets", "/etc/passwd", false).is_err());
+        assert!(resolve_asset_path_in("assets", "", false).is_err());
+        assert!(resolve_asset_path_in("assets", ".", false).is_err());
+        assert!(resolve_asset_path_in("assets", "foo\0bar.png", false).is_err());
+        #[cfg(windows)]
+        {
+            assert!(resolve_asset_path_in("assets", r"C:\Windows\win.ini", false).is_err());
+            assert!(resolve_asset_path_in("assets", r"..\secret.txt", true).is_err());
         }
-    };
-    Path::new(&path).exists()
+    }
+
+    #[test]
+    fn empty_asset_folder_keeps_direct_paths() {
+        let resolved = resolve_asset_path_in("", "example_image.jpg", false).unwrap();
+        assert_eq!(resolved, PathBuf::from("example_image.jpg"));
+        assert!(resolve_asset_path_in("", "bad\0path", false).is_err());
+    }
 }

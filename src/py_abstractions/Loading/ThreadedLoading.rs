@@ -16,9 +16,10 @@ use crate::py_abstractions::PFuture::{EmptyFuture, FileDataFuture};
 #[pyclass]
 pub struct Loading;
 
+
+#[cfg(target_os = "emscripten")]
 #[pymethods]
 impl Loading {
-    
     /// Browser build of `download_file_and_save_future` above.
     ///
     /// Same contract, without the thread pool: the fetch is asynchronous to
@@ -27,11 +28,12 @@ impl Loading {
     /// which `load_file` reads back exactly as it would on desktop - so the
     /// download-then-read-then-decode pipeline the example game uses needs no
     /// changes at all.
-    #[cfg(target_os = "emscripten")]
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
     pub fn download_file_and_save_future(url: String, filepath: String, skip_existing: bool) -> PyResult<Py<EmptyFuture>> {
-        use crate::py_abstractions::Loading::Loading::does_file_exist;
+        use crate::py_abstractions::Loading::Loading::{does_file_exist, validate_asset_path};
+
+        validate_asset_path(&filepath, true)?;
 
         let (tx, rx) = PChannel::channel();
 
@@ -51,11 +53,17 @@ impl Loading {
         EmptyFuture::new(rx)
     }
 
-    #[cfg(target_os = "emscripten")]
     #[staticmethod]
     fn download_file_future(url: &str) -> PyResult<Py<FileDataFuture>> {
         load::download_file_future(url)
     }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[pymethods]
+impl Loading {
+    
+    
 
     
     /// downloads a ressource file and saves it at the given filepath.
@@ -64,7 +72,9 @@ impl Loading {
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
     pub fn download_file_and_save(url: String, filepath: String, skip_existing: bool) -> PyResult<()> {
-        use crate::py_abstractions::Loading::Loading::does_file_exist;
+        use crate::py_abstractions::Loading::Loading::{does_file_exist, validate_asset_path};
+
+        validate_asset_path(&filepath, true)?;
 
         if skip_existing && does_file_exist(&filepath) {
             return Ok(());
@@ -81,8 +91,9 @@ impl Loading {
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
     pub fn download_file_and_save_future(url: String, filepath: String, skip_existing: bool) -> PyResult<Py<EmptyFuture>> {
-        use crate::{engine::{PChannel::PChannel, PThreading::{limited_thread, thread_pool}}, py_abstractions::Loading::Loading::does_file_exist};
+        use crate::{engine::{PChannel::PChannel, PThreading::{limited_thread, thread_pool}}, py_abstractions::Loading::Loading::{does_file_exist, validate_asset_path}};
 
+        validate_asset_path(&filepath, true)?;
 
         let (tx, rx) = PChannel::channel();
 
@@ -107,7 +118,9 @@ impl Loading {
     #[staticmethod]
     #[pyo3(signature = (url, filepath, skip_existing=true))]
     pub fn download_file_and_save_and_load(url: String, filepath: String, skip_existing: bool)-> PyResult<FileData>{
-        use crate::py_abstractions::Loading::Loading::does_file_exist;
+        use crate::py_abstractions::Loading::Loading::{does_file_exist, validate_asset_path};
+
+        validate_asset_path(&filepath, true)?;
 
         if skip_existing && does_file_exist(&filepath) {
             return load_file(&filepath);

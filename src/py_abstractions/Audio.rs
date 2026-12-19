@@ -25,6 +25,7 @@ impl Sound {
     /// supported filetypes: ".wav", ".mp3"
     #[staticmethod]
     pub fn load_sound(path: String)-> PyResult<Sound>{
+        crate::py_abstractions::Loading::Loading::validate_asset_path(&path, false)?;
 
         let (tx, rx) = PChannel::channel();
 

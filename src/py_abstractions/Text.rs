@@ -22,6 +22,8 @@ impl Font {
     /// Loads a font from file.
     #[new]
     pub fn new(path: String) -> PyResult<Font> {
+        crate::py_abstractions::Loading::Loading::validate_asset_path(&path, false)?;
+
         let (sender, receiver) = PChannel::channel();
 
         COMMAND_QUEUE.push(  Command::LoadTTFFOnt { path, sender });

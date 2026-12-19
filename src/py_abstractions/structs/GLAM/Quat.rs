@@ -173,8 +173,8 @@ impl Quat{
     ///     PanicException: If `from` or `to` are not normalized (only when built with the `glam_assert` feature).
     #[inline]
     #[staticmethod]
-    pub fn from_rotation_arc(from: Vec3, to: Vec3) -> Self {
-        gl::from_rotation_arc(from.into(), to.into()).into()
+    pub fn from_rotation_arc(from_: Vec3, to: Vec3) -> Self {
+        gl::from_rotation_arc(from_.into(), to.into()).into()
     }
 
     /// Gets the minimal rotation for transforming `from` to either `to` or `-to`.  This means
@@ -191,8 +191,8 @@ impl Quat{
     ///     PanicException: If `from` or `to` are not normalized (only when built with the `glam_assert` feature).
     #[inline]
     #[staticmethod]
-    pub fn from_rotation_arc_colinear(from: Vec3, to: Vec3) -> Self {
-        gl::from_rotation_arc_colinear(from.into(), to.into()).into()
+    pub fn from_rotation_arc_colinear(from_: Vec3, to: Vec3) -> Self {
+        gl::from_rotation_arc_colinear(from_.into(), to.into()).into()
     }
 
     /// Gets the minimal rotation for transforming `from` to `to`.  The resulting rotation is
@@ -209,8 +209,8 @@ impl Quat{
     ///     PanicException: If `from` or `to` are not normalized (only when built with the `glam_assert` feature).
     #[inline]
     #[staticmethod]
-    pub fn from_rotation_arc_2d(from: Vec2, to: Vec2) -> Self {
-        gl::from_rotation_arc_2d(from.into(), to.into()).into()
+    pub fn from_rotation_arc_2d(from_: Vec2, to: Vec2) -> Self {
+        gl::from_rotation_arc_2d(from_.into(), to.into()).into()
     }
 
     /// Returns the rotation axis (normalized) and angle (in radians) of `self`.

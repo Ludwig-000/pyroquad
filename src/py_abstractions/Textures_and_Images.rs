@@ -102,16 +102,19 @@ impl Image {
     }
 
     /// Returns this image's data as a list of 4-byte lists.
-    pub fn get_image_data(&self) ->  Vec<[u8; 4]> {
+    pub fn get_image_data(&self) ->  PyResult<Vec<[u8; 4]>> {
         use std::slice;
 
-        let r =unsafe {
-            slice::from_raw_parts(
-                self.bytes.as_ptr() as *const [u8; 4],
-                self.width as usize * self.height as usize,
-            )
-        };
-        r.to_vec()
+        py_assert!(
+            self.width as u64 * self.height as u64 * 4 == self.bytes.len()  as u64,
+            "Image dimensions do not fit."
+        );
+
+       Ok(self
+            .bytes
+            .chunks_exact(4)
+            .map(|c| [c[0], c[1], c[2], c[3]])
+            .collect())
     }
 
     /// Modifies a pixel's color in this image.
