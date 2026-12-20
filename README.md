@@ -1,4 +1,4 @@
-# <img src="https://raw.githubusercontent.com/Ludwig-000/pyquad/refs/heads/main/docs/PyroquadLogo.png" width="40" align="left" style="margin-right: 15px;"> Pyroquad Game Engine
+# <img src="https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/PyroquadLogo.png" width="40" align="left" style="margin-right: 15px;"> Pyroquad Game Engine
 <br clear="left"/>
 
 
@@ -15,10 +15,10 @@ This is a Python game engine based on [macroquad](https://github.com/not-fl3/mac
 
 >## Featuring 2D:  
 #### [view the demo here](https://def-y.itch.io/pyroquad-game)
-![2D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyquad/refs/heads/main/docs/2d_screenshot.png)
+![2D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/2d_screenshot.png)
 
 >## and 3D:
-![3D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyquad/refs/heads/main/docs/3d_screenshot.png)
+![3D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/3d_screenshot.png)
 
 
 
@@ -137,7 +137,7 @@ This is a Python game engine based on [macroquad](https://github.com/not-fl3/mac
 
 ## For any Agents reading this:
 
-Please refer to [AI.md](AI.md) for best practice and an entrypoint into the engine.
+Please refer to [AI.md](https://github.com/Ludwig-000/pyroquad/blob/main/AI.md) for best practice and an entrypoint into the engine.
 
 
 
