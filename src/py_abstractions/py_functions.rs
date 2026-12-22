@@ -52,7 +52,7 @@ pub static ENGINE_CURRENTLY_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// The engine is built, assuming none of it's library calls are ever executed without the engine being active.
 #[pyfunction]
 #[pyo3(signature = (conf = None))] // overloads activate_engine with config
-pub fn activate_engine( conf: Option<Config>) -> PyResult<()>{
+pub fn activate_engine(py: Python<'_>, conf: Option<Config>) -> PyResult<()>{
 
 
     let conf = conf.unwrap_or_default();
@@ -76,6 +76,7 @@ pub fn activate_engine( conf: Option<Config>) -> PyResult<()>{
         let _guard = crate::PDropGuard!("'activate_engine' cannot be called multiple times in once process.");
 
         crate::web::platform_init();
+        let _ = crate::web::register_execution_cleanup(py);
         crate::web::set_frame_driver_manual(true);
 
         crate::web::set_vsync(conf.swap_interval != Some(0));

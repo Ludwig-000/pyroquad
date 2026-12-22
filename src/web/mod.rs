@@ -78,6 +78,8 @@ unsafe extern "C" {
     fn pq_js_is_touch_enabled() -> i32;
 
     fn pq_js_is_mobile() -> i32;
+    /// Stops all active WebAudio playbacks and suspends the AudioContext.
+    fn pq_audio_stop_all();
 }
 
 pub fn platform_init() {
@@ -120,11 +122,19 @@ pub fn is_mobile() -> bool {
     unsafe { pq_js_is_mobile() != 0 }
 }
 
+/// Stops all active WebAudio playbacks and suspends the browser AudioContext.
+pub fn stop_all_audio() {
+    unsafe { pq_audio_stop_all() }
+}
+
 // ---------------------------------------------------------------------------
 // Yielding to the browser from synchronous Python (JSPI)
 // ---------------------------------------------------------------------------
 
 const YIELD_HELPERS: &std::ffi::CStr = cr#"
+import asyncio
+import atexit
+import weakref
 import js
 from pyodide.ffi import run_sync
 
@@ -135,6 +145,31 @@ def frame_yield():
 
 def task_yield():
     run_sync(_PQ.task_yield())
+
+_atexit_registered = False
+_engine_task_ref = None
+
+def _stop_audio(_fut=None):
+    _PQ.audio_stop_all()
+
+def register_execution_cleanup():
+    global _atexit_registered, _engine_task_ref
+    if not _atexit_registered:
+        _atexit_registered = True
+        atexit.register(_stop_audio)
+
+    existing = _engine_task_ref() if _engine_task_ref is not None else None
+    if existing is not None and not existing.done():
+        return
+
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+
+    if task is not None:
+        _engine_task_ref = weakref.ref(task)
+        task.add_done_callback(_stop_audio)
 "#;
 
 thread_local! {
@@ -171,6 +206,13 @@ pub fn frame_yield(py: Python<'_>) -> PyResult<()> {
 /// Hands the browser the rest of the current task, then resumes.
 pub fn task_yield(py: Python<'_>) -> PyResult<()> {
     yield_helper(py, "task_yield")?.call0(py)?;
+    Ok(())
+}
+
+/// Ensures browser WebAudio is stopped when the current Python execution ends
+/// (normal completion, `sys.exit()`, unhandled exception, or interpreter exit).
+pub fn register_execution_cleanup(py: Python<'_>) -> PyResult<()> {
+    yield_helper(py, "register_execution_cleanup")?.call0(py)?;
     Ok(())
 }
 
@@ -247,6 +289,14 @@ fn with_state<R>(f: impl FnOnce(&mut EngineState) -> R) -> R {
 /// anything sent before `activate_engine()`) and suspends on it again, which is
 /// what makes macroquad flush and present.
 pub async fn engine_loop() {
+    struct AudioCleanupGuard;
+    impl Drop for AudioCleanupGuard {
+        fn drop(&mut self) {
+            stop_all_audio();
+        }
+    }
+    let _audio_guard = AudioCleanupGuard;
+
     loop {
         let mut drew_in_loop = false;
         while let Some(command) = COMMAND_QUEUE.pop() {

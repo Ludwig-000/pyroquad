@@ -356,18 +356,38 @@ EM_JS(void, pq_js_register_callbacks, (unsigned int *cbs), {
         sounds: new Map(),
         playbacks: [],
         sound_key_next: 1,
-        playback_key_next: 1
+        playback_key_next: 1,
+        suspended_by_stop: false
     };
 
     P.audio_stop = function (pb) {
         try {
             pb.source.removeEventListener("ended", pb.ended);
+            try { pb.source.stop(); } catch (e) {}
             pb.source.disconnect();
             pb.gain_node.disconnect();
             pb.sound_key = 0;
             pb.playback_key = 0;
         } catch (e) {
             console.error("pyroquad: error stopping sound", e);
+        }
+    };
+
+    P.audio_stop_all = function () {
+        var a = P.audio;
+        if (!a) { return; }
+        for (var i = 0; i < a.playbacks.length; i++) {
+            var pb = a.playbacks[i];
+            if (pb.sound_key !== 0) {
+                P.audio_stop(pb);
+            }
+        }
+        if (a.ctx && a.ctx.state === "running") {
+            a.suspended_by_stop = true;
+            try {
+                var p = a.ctx.suspend();
+                if (p && p.catch) { p.catch(function () {}); }
+            } catch (e) {}
         }
     };
 
@@ -879,11 +899,16 @@ EM_JS(void, pq_js_audio_init, (void), {
     a.ctx = new Ctx();
     /* Browsers start an AudioContext suspended until a user gesture. */
     var unlock = function () {
-        a.ctx.resume();
         document.removeEventListener("touchstart", unlock);
         document.removeEventListener("touchend", unlock);
         document.removeEventListener("mousedown", unlock);
         document.removeEventListener("keydown", unlock);
+        if (!a.suspended_by_stop && a.ctx && a.ctx.state === "suspended") {
+            try {
+                var p = a.ctx.resume();
+                if (p && p.catch) { p.catch(function () {}); }
+            } catch (e) {}
+        }
     };
     document.addEventListener("touchstart", unlock);
     document.addEventListener("touchend", unlock);
@@ -913,6 +938,14 @@ EM_JS(unsigned int, pq_js_audio_play_buffer, (unsigned int sound_key, float volu
     var a = P.audio;
     var playback_key = a.playback_key_next++;
     var pb = P.audio_recycle();
+
+    if (a.suspended_by_stop && a.ctx) {
+        a.suspended_by_stop = false;
+        try {
+            var rp = a.ctx.resume();
+            if (rp && rp.catch) { rp.catch(function () {}); }
+        } catch (e) {}
+    }
 
     pb.sound_key = sound_key;
     pb.playback_key = playback_key;
@@ -964,6 +997,12 @@ EM_JS(void, pq_js_audio_playback_set_volume, (unsigned int playback_key, float v
         return p.playback_key === playback_key;
     });
     if (pb != null) { pb.gain_node.gain.value = volume; }
+});
+
+EM_JS(void, pq_js_audio_stop_all, (void), {
+    if (globalThis.__PQ && globalThis.__PQ.audio_stop_all) {
+        globalThis.__PQ.audio_stop_all();
+    }
 });
 
 /* ------------------------------------------------------------------------ */
@@ -1107,6 +1146,7 @@ EMSCRIPTEN_KEEPALIVE void pq_set_frame_driver(int manual) { pq_js_set_frame_driv
 EMSCRIPTEN_KEEPALIVE void pq_set_vsync(int on) { pq_js_set_vsync(on); }
 EMSCRIPTEN_KEEPALIVE void pq_frame_now(void) { pq_js_frame_now(); }
 EMSCRIPTEN_KEEPALIVE int pq_probe(void) { return pq_js_probe(); }
+EMSCRIPTEN_KEEPALIVE void pq_audio_stop_all(void) { pq_js_audio_stop_all(); }
 
 /*
  * Called once from Rust before miniquad starts. Publishes the addresses of

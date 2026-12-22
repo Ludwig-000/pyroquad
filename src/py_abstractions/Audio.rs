@@ -60,11 +60,23 @@ impl Sound {
     }
 
     #[pyo3(signature = (params = PlaySoundParams::new(false, 1.0)))]
-    pub fn play_sound(&self, params: PlaySoundParams){ 
+    pub fn play_sound(&self, py: Python<'_>, params: PlaySoundParams){ 
+        #[cfg(target_os = "emscripten")]
+        if crate::py_abstractions::py_functions::ENGINE_CURRENTLY_ACTIVE
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let _ = crate::web::register_execution_cleanup(py);
+        }
         COMMAND_QUEUE.push( Command::PlaySound { sound: au::Sound::from(self) , params: params.into() }  );
     }
 
-    pub fn play_sound_once(&self){ 
+    pub fn play_sound_once(&self, py: Python<'_>){ 
+        #[cfg(target_os = "emscripten")]
+        if crate::py_abstractions::py_functions::ENGINE_CURRENTLY_ACTIVE
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let _ = crate::web::register_execution_cleanup(py);
+        }
         COMMAND_QUEUE.push( Command::PlaySoundOnce { sound: au::Sound::from(self) } );
     }
 
