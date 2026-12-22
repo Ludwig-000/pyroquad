@@ -275,7 +275,7 @@ use_default_material()
 
 ### Assets & Audio
 - Asset root defaults to CWD; optionally call `set_pc_assets_folder("assets")` *(once set, `..` and absolute paths raise `ValueError`)*.
-- **`Image` (`.png`, `.jpg`, `.webp`):** `Image(path)`, `Image.gen_image_color(w, h, color)`, `Image.from_bytes(raw_rgba8, w, h)` *(raw RGBA8 ONLY, not PNG/JPEG — for encoded bytes use `FileData.from_raw_bytes(b).to_Image()`)*. Helpers: `get_pixel(x, y) -> Color`, `set_pixel(x, y, color)`, `slice(x1, y1, x2, y2)`, `flip_vertical()`, `to_texture()`.
+- **`Image` (`.png`, `.jpg`, `.webp`):** `Image(path)`, `Image.gen_image_color(w, h, color)`, `Image.from_bytes(raw_rgba8, w, h)` *(raw RGBA8 ONLY, not PNG/JPEG — for encoded bytes use `FileData.from_raw_bytes(b).to_Image()`)*. Helpers: `get_pixel(x, y) -> Color`, `set_pixel(x, y, color)`, `slice(x1, y1, x2, y2)`, `flip_vertical()`, `to_texture()`, `to_png() -> FileData` *(save with `write_to_file(img.to_png(), "out.png")`)*.
 - **`Texture2D`:** Construct with `Texture2D(img)`, `img.to_texture()`, `file_data.to_Texture2D()`, or `Texture2D.from_rgba8(w, h, raw_bytes)` *(NO `Texture2D.from_image()`!)*. Filtering: `tex.set_filter(FilterMode.Nearest | FilterMode.Linear)`.
   - **Property vs Method trap:** `img.width` / `img.height` are **`int` properties**; `tex.width()` / `tex.height()` are **`float` methods**!
 - **`Font` (`.ttf`):** `Font(path)` or `file_data.to_font()`.

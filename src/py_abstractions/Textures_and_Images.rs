@@ -13,10 +13,12 @@ use crate::py_abstractions::structs::GLAM::Vec2::Vec2;
 use crate::py_assert;
 use pyo3::exceptions::PyValueError;
 use crate::py_abstractions::Color::*;
+use crate::py_abstractions::Loading::FileData::FileData;
 use crate::engine::PArc::PArc;
 
 
-use image::ImageReader as ImageReader;
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder, ImageReader};
 use std::io::Cursor;
 
 /// Image, data stored in CPU memory
@@ -207,6 +209,34 @@ impl Image {
 
     pub fn to_texture(&self)-> PyResult<Texture2D>{
         Texture2D::new(self.clone())
+    }
+
+    /// Encodes this image as a PNG and returns the raw file bytes as `FileData`.
+    ///
+    /// To save the PNG to disk, pass the returned `FileData` to `write_to_file(img.to_png(), "out.png")`.
+    pub fn to_png(&self) -> PyResult<FileData> {
+        if self.width == 0 || self.height == 0 {
+            return Err(PyErr::new::<PyValueError, _>(
+                "Cannot encode an empty image to PNG: width and height must be greater than 0",
+            ));
+        }
+
+        let expected = (self.width as u64) * (self.height as u64) * 4;
+        if expected != self.bytes.len() as u64 {
+            return Err(PyErr::new::<PyValueError, _>(format!(
+                "Invalid image data size: expected {expected} bytes for {}x{} RGBA image, got {}",
+                self.width,
+                self.height,
+                self.bytes.len()
+            )));
+        }
+
+        let mut png_bytes = Vec::new();
+        PngEncoder::new(&mut png_bytes)
+            .write_image(&self.bytes, self.width as u32, self.height as u32, ExtendedColorType::Rgba8)
+            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!("Failed to encode PNG: {e}")))?;
+
+        Ok(FileData { bytes: png_bytes })
     }
 
     /// Creates a slice from a an image.
