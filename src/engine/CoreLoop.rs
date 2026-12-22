@@ -339,7 +339,7 @@ pub enum Command {
     SetCursorGrab ( bool ),
 
     ShowMouse(bool),
-    ClearInputQueue,
+    ClearInputQueue(PSender<()>),
     IsSimulatingMouseWithTouch(PSender<bool>),
     PushCameraState,
     PopCameraState,
@@ -633,7 +633,11 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                         let res = mq::draw_multiline_text_ex(&text, x, y,line_distance_factor, params );
                     }
 
-                Command::ClearInputQueue => mq::clear_input_queue(),
+                Command::ClearInputQueue(sender) => {
+                    mq::clear_input_queue();
+                    crate::engine::FrameInfo::clear_input_queue();
+                    let _ = sender.send(());
+                }
                 Command::IsSimulatingMouseWithTouch(sender)=>{
                     let _ = sender.send(mq::is_simulating_mouse_with_touch());
                 }

@@ -308,7 +308,8 @@ pub async fn engine_loop() {
                     // already waiting. (Natively the order is reversed, since
                     // there the engine thread keeps running afterwards.)
                     with_state(|state| state.shader_manager.new_frame_shader_update());
-                    crate::engine::FrameInfo::update_frame_info();
+                    // `FrameInfo::update_frame_info()` runs in `next_frame()` right after
+                    // `frame_yield()`, once the browser has delivered this turn's input.
 
                     if let Some(step) = physics_step {
                         with_state(|state| state.object_storage.step_physics(step));

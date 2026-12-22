@@ -267,7 +267,7 @@ use_default_material()
 
 ### Input (Set-Based — NO `is_key_down()` / `is_mouse_button_pressed()`)
 - **Keyboard:** `get_keys_down()`, `get_keys_pressed()`, `get_keys_released()` → `set[KeyCode]` (PascalCase: `KeyCode.W`, `KeyCode.Space`, `KeyCode.Escape`, `KeyCode.Enter`, `KeyCode.Key0..Key9`, `KeyCode.LeftShift`, `KeyCode.Up/Down/Left/Right`).
-  - **CRITICAL `get_char_pressed()` Trap:** Does **NOT** consume a queue (cached per-frame). Never write `while (c := get_char_pressed()):` (infinite loop)—call at most once per frame!
+  - `get_char_pressed() -> str | None` consumes one character per call from the input queue in typing order (`while (c := get_char_pressed()) is not None: ...`). Call `clear_input_queue()` to discard pending characters and transient pressed/released input events.
 - **Mouse:** `get_mouse_buttons_down()`, `get_mouse_buttons_pressed()`, `get_mouse_buttons_released()` → `set[MouseButton]` (`MouseButton.Left`, `Right`, `Middle`).
   - `get_mouse_position() -> Vec2` (logical coords), `get_mouse_position_local() -> Vec2` (`[-1, 1]`), `get_mouse_wheel() -> Vec2`.
   - **CRITICAL `get_mouse_delta_position()`:** Returns **normalized** delta `prev_local - cur_local` in `[-2, 2]`, NOT pixels! For FPS mouse-look, use `examples.PlayerCamera` or diff `get_mouse_position()` across frames.
@@ -317,8 +317,7 @@ use_default_material()
 8. **Pass `collider_type=Collider.DYNAMIC(...)` in the constructor** (not via `set_collider()` later).
 9. **`draw_all_objects()` only draws 3D objects**; call `.draw()` or `batch_draw_shapes()` for 2D.
 10. **Never capture `obj` in a `tick(fn)` closure** (causes permanent GC leak; use the `obj` arg).
-11. **`get_char_pressed()` does not drain a queue** — never loop `while get_char_pressed():`.
-12. **`get_screen_data()`** must be called **before** `next_frame()`, and rows are bottom-up (`.flip_vertical()`).
+11. **`get_screen_data()`** must be called **before** `next_frame()`, and rows are bottom-up (`.flip_vertical()`).
 
 ---
 
