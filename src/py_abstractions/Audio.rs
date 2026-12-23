@@ -81,6 +81,7 @@ impl Sound {
     }
 
     pub fn set_sound_volume(&self, volume: f32){ 
+        
         COMMAND_QUEUE.push( Command::SetSoundVolume { sound: au::Sound::from(self) , volume} );
     }
 

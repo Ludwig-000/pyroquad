@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use macroquad::input::{MouseButton, is_mouse_button_down, is_mouse_button_pressed, is_mouse_button_released};
@@ -31,8 +31,8 @@ pub static IS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub static TOUCHES: LazyLock<Mutex<Vec<mq::Touch>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
 
-pub static LAST_KEY_PRESSED: Mutex<Option<KeyCode>> = Mutex::new(None);
-pub static CHAR_PRESSED_QUEUE: Mutex<VecDeque<char>> = Mutex::new(VecDeque::new());
+pub static LASK_KEY_PRESSED: Mutex<Option<KeyCode>> = Mutex::new(None);
+pub static CHAR_PRESSED: Mutex<Option<char>> = Mutex::new(None);
 
 pub static KEYS_PRESSED: LazyLock<Mutex<HashSet<KeyCode>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -62,21 +62,8 @@ pub fn update_frame_info(){
         *KEYS_PRESSED.lock().unwrap() =   mq::get_keys_pressed();
         *KEYS_DOWN.lock().unwrap() = mq::get_keys_down();
         *KEYS_RELEASED.lock().unwrap() = mq::get_keys_released();
-        *LAST_KEY_PRESSED.lock().unwrap() = mq::get_last_key_pressed();
-        {
-            let mut new_chars = Vec::new();
-            while let Some(c) = mq::get_char_pressed() {
-                new_chars.push(c);
-            }
-            if !new_chars.is_empty() {
-                // mq::get_char_pressed() pops from the back of macroquad's Vec,
-                // so reverse to preserve chronological typing order.
-                CHAR_PRESSED_QUEUE
-                    .lock()
-                    .unwrap()
-                    .extend(new_chars.into_iter().rev());
-            }
-        }
+        *LASK_KEY_PRESSED.lock().unwrap() = mq::get_last_key_pressed();
+        *CHAR_PRESSED.lock().unwrap() = mq::get_char_pressed();
 
         {
             let (x,y)= mq::mouse_position();
@@ -178,29 +165,21 @@ pub fn update_frame_info(){
     }
 }
 
-pub fn clear_input_queue() {
-    if let Ok(mut last_key) = LAST_KEY_PRESSED.lock() {
+pub fn clear_keys_pressed() {
+    if let Ok(mut last_key) = LASK_KEY_PRESSED.lock() {
         *last_key = None;
     }
-
-    if let Ok(mut char_queue) = CHAR_PRESSED_QUEUE.lock() {
-        char_queue.clear();
+    
+    if let Ok(mut char_pressed) = CHAR_PRESSED.lock() {
+        *char_pressed = None;
     }
 
     if let Ok(mut keys_pressed) = KEYS_PRESSED.lock() {
         keys_pressed.clear();
     }
 
-    if let Ok(mut keys_released) = KEYS_RELEASED.lock() {
-        keys_released.clear();
-    }
-
     if let Ok(mut mouse_pressed) = MOUSE_BUTTON_PRESSED.lock() {
         mouse_pressed.clear();
-    }
-
-    if let Ok(mut mouse_released) = MOUSE_BUTTON_RELEASED.lock() {
-        mouse_released.clear();
     }
 
     if let Ok(mut touches) = TOUCHES.lock() {
@@ -211,6 +190,4 @@ pub fn clear_input_queue() {
             }
         }
     }
-
-    MOUSE_WHEEL.store(mq::Vec2::ZERO, Ordering::Relaxed);
 }

@@ -396,7 +396,6 @@ pub fn next_frame(py: Python<'_>, physics_step: Option<f32>) -> PyResult<()>{
         crate::web::offscreen_after_frame();
         crate::web::frame_yield(py)?;
         crate::web::offscreen_sync_size();
-        crate::engine::FrameInfo::update_frame_info();
         return Ok(());
     }
 
@@ -639,17 +638,18 @@ pub fn is_fullscreen() -> bool {
 #[pyfunction]
 pub fn get_last_key_pressed() -> Option<KeyCode> {
     use crate::engine::FrameInfo as fi;
-    let keyset = *fi::LAST_KEY_PRESSED.lock().unwrap();
+    let keyset = *fi::LASK_KEY_PRESSED.lock().unwrap();
     keyset.map(|key| key.into() )
 }
 
 
-/// Return the next pressed char from the input queue, or None if empty.
+/// Return the last pressed char.
 /// Each "get_char_pressed" call will consume a character from the input queue.
 #[pyfunction]
 pub fn get_char_pressed() -> Option<char> {
+
     use crate::engine::FrameInfo as fi;
-    fi::CHAR_PRESSED_QUEUE.lock().unwrap().pop_front()
+    *fi::CHAR_PRESSED.lock().unwrap()
 }
 
 /// TODO: appears to not update when resizing the window?

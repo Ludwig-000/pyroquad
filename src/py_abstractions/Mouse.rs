@@ -2,7 +2,7 @@ use pyo3::prelude::*;
 
 use crate::engine::CoreLoop::COMMAND_QUEUE;
 use crate::engine::CoreLoop::Command;
-use crate::engine::FrameInfo;
+use crate::engine::FrameInfo::{self, clear_keys_pressed};
 use crate::engine::PChannel::PChannel;
 use crate::py_abstractions::structs::GLAM::Vec2::Vec2;
 use std::collections::HashSet;
@@ -96,17 +96,9 @@ pub fn get_mouse_delta_position() -> Vec2 {
 
 /// Clears input queue
 #[pyfunction]
-pub fn clear_input_queue() -> PyResult<()> {
-    if !crate::py_abstractions::py_functions::ENGINE_CURRENTLY_ACTIVE
-        .load(std::sync::atomic::Ordering::Relaxed)
-    {
-        FrameInfo::clear_input_queue();
-        return Ok(());
-    }
-    let (sender, receiver) = PChannel::channel();
-    COMMAND_QUEUE.push(Command::ClearInputQueue(sender));
-    receiver.recv()?;
-    Ok(())
+pub fn clear_input_queue() {
+    clear_keys_pressed();
+    COMMAND_QUEUE.push(  Command::ClearInputQueue );
 }
 
 
