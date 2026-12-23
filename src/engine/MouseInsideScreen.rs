@@ -160,12 +160,19 @@ pub unsafe fn get_mouse_state_info() -> (f32, f32, bool) {
 }
 
 
-/// Web build.
+/// Web build (Emscripten / Pyodide).
 ///
-/// There is no synchronous way to poll the pointer in a browser, so this
-/// reports what macroquad already knows from the last `mousemove` the canvas
-/// saw.
-#[cfg(target_arch = "wasm32")]
+/// Tracks real `mouseenter`/`mousemove`/`mousedown`/`mouseleave` events on the
+/// canvas so mobile devices (no mouse) don't falsely report the cursor inside
+/// the window at `(0, 0)` and leaving the canvas is detected properly.
+#[cfg(target_os = "emscripten")]
+pub unsafe fn get_mouse_state_info() -> (f32, f32, bool) {
+    let (x, y) = macroquad::input::mouse_position();
+    let inside = crate::web::is_mouse_inside_canvas();
+    (x, y, inside)
+}
+
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 pub unsafe fn get_mouse_state_info() -> (f32, f32, bool) {
     let (x, y) = macroquad::input::mouse_position();
 

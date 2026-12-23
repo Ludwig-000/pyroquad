@@ -28,6 +28,18 @@ mod py_abstractions;
 pub mod _pyroquad {
 
 
+
+    #[pyo3::pymodule]
+    #[pyo3(gil_used = false)]
+    pub mod Mobile {
+
+        #[pymodule_export]
+        pub use crate::py_abstractions::Mobile::{
+            get_safe_area_insets, get_screen_orientation, lock_screen_orientation, unlock_screen_orientation, vibrate,
+            SafeAreaInsets, ScreenOrientation, is_mobile, is_browser_touch_detected
+        };
+    }
+
     #[pyo3::pymodule]
     #[pyo3(gil_used = false)]
     pub mod InternalGL {
@@ -65,8 +77,10 @@ pub mod _pyroquad {
         draw_triangle_lines, get_char_pressed, get_delta_time, get_fps, get_keys_down, get_keys_pressed,
         get_keys_released, get_last_key_pressed, get_screen_data, get_text_center, is_quit_requested, next_frame,
         polar_to_cartesian, prevent_quit, request_new_screen_size, screen_dpi_scale, screen_height, screen_width,
-        set_fullscreen, set_pc_assets_folder, step_physics,is_mobile,is_browser_touch_detected,
+        set_fullscreen, is_fullscreen, set_pc_assets_folder, step_physics
     };
+
+
 
     #[pymodule_export]
     pub use crate::py_abstractions::Mouse::{

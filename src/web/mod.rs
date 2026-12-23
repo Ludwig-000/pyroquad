@@ -75,9 +75,23 @@ unsafe extern "C" {
     /// `1` when the page looks usable (has `#glcanvas`, has Emscripten's `GL`).
     fn pq_probe() -> i32;
 
-    fn pq_js_is_touch_enabled() -> i32;
+    fn pq_is_touch_enabled() -> i32;
 
-    fn pq_js_is_mobile() -> i32;
+    fn pq_is_mobile() -> i32;
+
+    fn pq_is_fullscreen() -> i32;
+
+    fn pq_is_mouse_inside() -> i32;
+
+    fn pq_screen_orientation() -> i32;
+
+    fn pq_lock_screen_orientation(mode: i32);
+
+    fn pq_unlock_screen_orientation();
+
+    fn pq_safe_area_insets(out: *mut f32);
+
+    fn pq_vibrate(duration_ms: u32);
     /// Stops all active WebAudio playbacks and suspends the AudioContext.
     fn pq_audio_stop_all();
 }
@@ -113,13 +127,49 @@ pub fn page_is_ready() -> bool {
 /// Whether the device supports touch input. A touchscreen laptop counts too, so
 /// this says touch is available, not that it is the primary input.
 pub fn is_touch_enabled() -> bool {
-    unsafe { pq_js_is_touch_enabled() != 0 }
+    unsafe { pq_is_touch_enabled() != 0 }
 }
-
 
 /// Whether we are on a mobile device.
 pub fn is_mobile() -> bool {
-    unsafe { pq_js_is_mobile() != 0 }
+    unsafe { pq_is_mobile() != 0 }
+}
+
+/// Whether the canvas is currently in browser fullscreen.
+pub fn is_fullscreen() -> bool {
+    unsafe { pq_is_fullscreen() != 0 }
+}
+
+/// Whether a mouse pointer is currently inside the canvas.
+pub fn is_mouse_inside_canvas() -> bool {
+    unsafe { pq_is_mouse_inside() != 0 }
+}
+
+/// Current browser screen orientation: `0` = Portrait, `1` = Landscape.
+pub fn screen_orientation() -> i32 {
+    unsafe { pq_screen_orientation() }
+}
+
+/// Requests locking browser screen orientation (`0` = Portrait, `1` = Landscape).
+pub fn lock_screen_orientation(mode: i32) {
+    unsafe { pq_lock_screen_orientation(mode) }
+}
+
+/// Unlocks browser screen orientation.
+pub fn unlock_screen_orientation() {
+    unsafe { pq_unlock_screen_orientation() }
+}
+
+/// CSS safe-area insets `[top, right, bottom, left]` in logical pixels.
+pub fn safe_area_insets() -> [f32; 4] {
+    let mut out = [0.0f32; 4];
+    unsafe { pq_safe_area_insets(out.as_mut_ptr()) };
+    out
+}
+
+/// Triggers Web Vibration API feedback (`duration_ms = 0` cancels).
+pub fn vibrate(duration_ms: u32) {
+    unsafe { pq_vibrate(duration_ms) }
 }
 
 /// Stops all active WebAudio playbacks and suspends the browser AudioContext.
@@ -681,6 +731,27 @@ pub fn offscreen_after_frame() {
         with_offscreen(|frame| frame.clear(&mut *ctx));
     }
     mq::clear_background(BLACK);
+}
+
+/// Called right after `frame_yield()` so that a canvas resize or phone rotation
+/// delivered while yielded takes effect before Python draws the next frame.
+pub fn offscreen_sync_size() {
+    let gl = unsafe { mq::get_internal_gl() };
+    let ctx = gl.quad_context;
+    let active = gl.quad_gl.get_active_render_pass();
+
+    let Some((old_pass, new_pass)) = with_offscreen(|frame| {
+        let old = frame.fit_to_screen(&mut *ctx)?;
+        frame.clear(&mut *ctx);
+        Some((old, frame.targets.pass))
+    })
+    .flatten() else {
+        return;
+    };
+
+    if active == Some(old_pass) {
+        gl.quad_gl.render_pass(Some(new_pass));
+    }
 }
 
 /// `get_screen_data()` for the offscreen path: the canvas itself only holds a

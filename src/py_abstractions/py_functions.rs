@@ -114,6 +114,7 @@ pub fn activate_engine(py: Python<'_>, conf: Option<Config>) -> PyResult<()>{
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
 
     ENGINE_CURRENTLY_ACTIVE.store(true, Ordering::SeqCst);
+    FrameInfo::IS_FULLSCREEN.store(conf.fullscreen, Ordering::Relaxed);
 
     let _guard = crate::PDropGuard!("'activate_engine' cannot be called multiple times in once process.\nIf your intention is to have multiple windows, I'd suggest using python's 'multiprocessing' library.");
 
@@ -394,6 +395,7 @@ pub fn next_frame(py: Python<'_>, physics_step: Option<f32>) -> PyResult<()>{
         receiver.recv()?;
         crate::web::offscreen_after_frame();
         crate::web::frame_yield(py)?;
+        crate::web::offscreen_sync_size();
         crate::engine::FrameInfo::update_frame_info();
         return Ok(());
     }
@@ -609,7 +611,26 @@ pub fn prevent_quit() {
 
 #[pyfunction]
 pub fn set_fullscreen(fullscreen: bool) {
+    #[cfg(not(target_os = "emscripten"))]
+    FrameInfo::IS_FULLSCREEN.store(fullscreen, Ordering::Relaxed);
     COMMAND_QUEUE.push( Command::SetFullscreen(fullscreen));
+}
+
+/// Returns whether the window/canvas is currently in fullscreen mode.
+#[pyfunction]
+pub fn is_fullscreen() -> bool {
+    #[cfg(target_os = "emscripten")]
+    {
+        if ENGINE_CURRENTLY_ACTIVE.load(Ordering::Relaxed) {
+            return crate::web::is_fullscreen();
+        }
+        return false;
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    {
+        FrameInfo::IS_FULLSCREEN.load(Ordering::Relaxed)
+    }
 }
 
 

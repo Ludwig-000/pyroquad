@@ -157,6 +157,12 @@ EM_JS(void, pq_js_register_callbacks, (unsigned int *cbs), {
     P.files = {};
     P.file_id_next = 1;
     P.listeners_installed = false;
+    P._mouse_inside = false;
+    P._active_touches = new Map();
+    P._desired_orientation = null;
+    P._safe_area_dirty = true;
+    P._safe_area = [0, 0, 0, 0];
+    P._safe_area_el = null;
 
     P.canvas = function () {
         if (P._canvas) { return P._canvas; }
@@ -185,11 +191,63 @@ EM_JS(void, pq_js_register_callbacks, (unsigned int *cbs), {
         var dpr = P.dpi_scale();
         var w = Math.round(canvas.clientWidth * dpr);
         var h = Math.round(canvas.clientHeight * dpr);
+        if (w <= 0 || h <= 0) { return; }
+        P._safe_area_dirty = true;
         if (canvas.width != w || canvas.height != h) {
             canvas.width = w;
             canvas.height = h;
             if (notify && P.cb) { P.cb.resize(w, h); }
         }
+    };
+
+    P._try_lock_orientation = function () {
+        if (!P._desired_orientation) { return; }
+        var o = (typeof screen !== "undefined") ? screen.orientation : null;
+        if (!o || typeof o.lock !== "function") { return; }
+        try {
+            var p = o.lock(P._desired_orientation);
+            if (p && p.catch) { p.catch(function () {}); }
+        } catch (e) {}
+    };
+
+    P._cancel_all_touches = function () {
+        if (!P._active_touches || P._active_touches.size === 0) { return; }
+        P._active_touches.forEach(function (pos, id) {
+            if (P.cb) { P.cb.touch(13, id, pos.x, pos.y); }
+        });
+        P._active_touches.clear();
+    };
+
+    P._read_safe_area = function () {
+        if (!P._safe_area_dirty) { return P._safe_area; }
+        P._safe_area_dirty = false;
+        try {
+            if (typeof document === "undefined" || !document.body) {
+                P._safe_area = [0, 0, 0, 0];
+                return P._safe_area;
+            }
+            if (!P._safe_area_el) {
+                var el = document.createElement("div");
+                el.style.cssText =
+                    "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+                    "padding-top:env(safe-area-inset-top,0px);" +
+                    "padding-right:env(safe-area-inset-right,0px);" +
+                    "padding-bottom:env(safe-area-inset-bottom,0px);" +
+                    "padding-left:env(safe-area-inset-left,0px);";
+                document.body.appendChild(el);
+                P._safe_area_el = el;
+            }
+            var cs = getComputedStyle(P._safe_area_el);
+            P._safe_area = [
+                parseFloat(cs.paddingTop) || 0,
+                parseFloat(cs.paddingRight) || 0,
+                parseFloat(cs.paddingBottom) || 0,
+                parseFloat(cs.paddingLeft) || 0
+            ];
+        } catch (e) {
+            P._safe_area = [0, 0, 0, 0];
+        }
+        return P._safe_area;
     };
 
     P.mouse_rel = function (clientX, clientY) {
@@ -411,14 +469,66 @@ EM_JS(void, pq_js_register_callbacks, (unsigned int *cbs), {
 });
 
 EM_JS(int, pq_js_is_touch_enabled, (void), {
-    return navigator.maxTouchPoints > 0 ? 1 : 0;
+    if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) { return 1; }
+    if (typeof window !== "undefined" && "ontouchstart" in window) { return 1; }
+    return 0;
 });
 
-
 EM_JS(int, pq_js_is_mobile, (void), {
-    if (typeof navigator !== 'undefined' && navigator.userAgentData && navigator.userAgentData.mobile) return 1;
-    if (typeof matchMedia !== 'function') return 0;
-    return matchMedia('(pointer: coarse) and (hover: none)').matches ? 1 : 0;
+    if (typeof navigator !== "undefined" && navigator.userAgentData && navigator.userAgentData.mobile) { return 1; }
+    if (typeof matchMedia !== "function") { return 0; }
+    return matchMedia("(pointer: coarse) and (hover: none)").matches ? 1 : 0;
+});
+
+EM_JS(int, pq_js_is_mouse_inside, (void), {
+    return (globalThis.__PQ && globalThis.__PQ._mouse_inside) ? 1 : 0;
+});
+
+/* 0 = Portrait, 1 = Landscape */
+EM_JS(int, pq_js_screen_orientation, (void), {
+    var o = (typeof screen !== "undefined") ? screen.orientation : null;
+    if (o && typeof o.type === "string") {
+        if (o.type.indexOf("portrait") === 0) { return 0; }
+        if (o.type.indexOf("landscape") === 0) { return 1; }
+    }
+    var P = globalThis.__PQ;
+    if (P && P._canvas) {
+        return (P._canvas.clientHeight > P._canvas.clientWidth) ? 0 : 1;
+    }
+    return (window.innerHeight > window.innerWidth) ? 0 : 1;
+});
+
+/* mode: 0 = Portrait, 1 = Landscape */
+EM_JS(void, pq_js_lock_screen_orientation, (int mode), {
+    var P = globalThis.__PQ;
+    if (!P) { return; }
+    P._desired_orientation = (mode === 0) ? "portrait" : "landscape";
+    P._try_lock_orientation();
+});
+
+EM_JS(void, pq_js_unlock_screen_orientation, (void), {
+    var P = globalThis.__PQ;
+    if (P) { P._desired_orientation = null; }
+    var o = (typeof screen !== "undefined") ? screen.orientation : null;
+    if (o && typeof o.unlock === "function") {
+        try { o.unlock(); } catch (e) {}
+    }
+});
+
+EM_JS(void, pq_js_safe_area_insets, (float *out), {
+    var P = globalThis.__PQ;
+    var vals = (P && P._read_safe_area) ? P._read_safe_area() : [0, 0, 0, 0];
+    var base = out >> 2;
+    HEAPF32[base]     = vals[0];
+    HEAPF32[base + 1] = vals[1];
+    HEAPF32[base + 2] = vals[2];
+    HEAPF32[base + 3] = vals[3];
+});
+
+EM_JS(void, pq_js_vibrate, (unsigned int duration_ms), {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try { navigator.vibrate(duration_ms); } catch (e) {}
+    }
 });
 
 /* ------------------------------------------------------------------------ */
@@ -555,7 +665,22 @@ EM_JS(void, pq_js_run_animation_loop, (int blocking), {
         if (canvas.tabIndex < 0) { canvas.tabIndex = 0; }
         canvas.focus();
 
+        /* Prevent browser touch gestures, callout menus, and text selection
+         * while dragging virtual controls on mobile screens. */
+        canvas.style.touchAction = "none";
+        canvas.style.userSelect = "none";
+        canvas.style.webkitUserSelect = "none";
+        canvas.style.webkitTouchCallout = "none";
+        canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+        canvas.addEventListener("mouseenter", function () {
+            P._mouse_inside = true;
+        });
+        canvas.addEventListener("mouseleave", function () {
+            P._mouse_inside = false;
+        });
         canvas.addEventListener("mousemove", function (e) {
+            P._mouse_inside = true;
             var p = P.mouse_rel(e.clientX, e.clientY);
             P.cb.mouse_move(Math.floor(p.x), Math.floor(p.y));
             if (e.movementX != 0 || e.movementY != 0) {
@@ -563,6 +688,7 @@ EM_JS(void, pq_js_run_animation_loop, (int blocking), {
             }
         });
         canvas.addEventListener("mousedown", function (e) {
+            P._mouse_inside = true;
             var p = P.mouse_rel(e.clientX, e.clientY);
             P.cb.mouse_down(Math.floor(p.x), Math.floor(p.y), P.into_sapp_mousebutton(e.button));
         });
@@ -606,6 +732,11 @@ EM_JS(void, pq_js_run_animation_loop, (int blocking), {
                 for (var i = 0; i < e.changedTouches.length; i++) {
                     var t = e.changedTouches[i];
                     var p = P.mouse_rel(t.clientX, t.clientY);
+                    if (phase == 10 || phase == 11) {
+                        P._active_touches.set(t.identifier, { x: p.x, y: p.y });
+                    } else {
+                        P._active_touches.delete(t.identifier);
+                    }
                     P.cb.touch(phase, t.identifier, p.x, p.y);
                 }
             };
@@ -615,11 +746,25 @@ EM_JS(void, pq_js_run_animation_loop, (int blocking), {
         canvas.addEventListener("touchend",    touch_handler(12), { passive: false });
         canvas.addEventListener("touchcancel", touch_handler(13), { passive: false });
 
-        window.addEventListener("resize", function () { P.resize_canvas(true); });
+        var onResize = function () {
+            P._safe_area_dirty = true;
+            P.resize_canvas(true);
+        };
+        window.addEventListener("resize", onResize);
+        window.addEventListener("orientationchange", onResize);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", onResize);
+        }
+        if (typeof ResizeObserver === "function") {
+            P._ro = new ResizeObserver(onResize);
+            P._ro.observe(canvas);
+        }
         var onFullscreenChange = function () {
             if (document.fullscreenElement || document.webkitFullscreenElement) {
                 if (P._disarm_fullscreen) { P._disarm_fullscreen(); }
+                P._try_lock_orientation();
             }
+            P._safe_area_dirty = true;
             P.resize_canvas(true);
         };
         document.addEventListener("fullscreenchange", onFullscreenChange);
@@ -669,6 +814,9 @@ EM_JS(void, pq_js_run_animation_loop, (int blocking), {
         var lastFocus = document.hasFocus();
         var checkFocus = function () {
             var has = document.hasFocus() && document.visibilityState == "visible";
+            if (!has) {
+                P._cancel_all_touches();
+            }
             if (lastFocus != has) {
                 P.cb.focus(has ? 1 : 0);
                 lastFocus = has;
@@ -774,7 +922,11 @@ EM_JS(void, pq_js_sapp_set_fullscreen, (int fullscreen), {
                     p.then(function () {
                         P._fs_pending = false;
                         P._disarm_fullscreen();
-                        if (!P._want_fullscreen) { P._exit_fullscreen(); }
+                        if (!P._want_fullscreen) {
+                            P._exit_fullscreen();
+                        } else {
+                            P._try_lock_orientation();
+                        }
                     }, function () {
                         P._fs_pending = false;
                         if (P._want_fullscreen) { P._arm_fullscreen(); }
@@ -782,6 +934,7 @@ EM_JS(void, pq_js_sapp_set_fullscreen, (int fullscreen), {
                 } else {
                     P._fs_pending = false;
                     P._disarm_fullscreen();
+                    P._try_lock_orientation();
                 }
             } catch (e) {
                 P._fs_pending = false;
@@ -897,23 +1050,28 @@ EM_JS(void, pq_js_audio_init, (void), {
     if (a.ctx != null) { return; }
     var Ctx = window.AudioContext || window.webkitAudioContext;
     a.ctx = new Ctx();
-    /* Browsers start an AudioContext suspended until a user gesture. */
+    /* Browsers start an AudioContext suspended until a user gesture, and iOS
+     * Safari can also move it to "interrupted" after backgrounding. Keep the
+     * unlock listeners active so both initial unlock (touchend on iOS) and
+     * post-interruption recovery work reliably. */
     var unlock = function () {
-        document.removeEventListener("touchstart", unlock);
-        document.removeEventListener("touchend", unlock);
-        document.removeEventListener("mousedown", unlock);
-        document.removeEventListener("keydown", unlock);
-        if (!a.suspended_by_stop && a.ctx && a.ctx.state === "suspended") {
+        if (a.suspended_by_stop || !a.ctx) { return; }
+        if (a.ctx.state !== "running") {
             try {
                 var p = a.ctx.resume();
                 if (p && p.catch) { p.catch(function () {}); }
             } catch (e) {}
         }
     };
-    document.addEventListener("touchstart", unlock);
-    document.addEventListener("touchend", unlock);
-    document.addEventListener("mousedown", unlock);
-    document.addEventListener("keydown", unlock);
+    document.addEventListener("touchstart", unlock, { passive: true });
+    document.addEventListener("touchend", unlock, { passive: true });
+    document.addEventListener("pointerdown", unlock, { passive: true });
+    document.addEventListener("mousedown", unlock, { passive: true });
+    document.addEventListener("click", unlock, { passive: true });
+    document.addEventListener("keydown", unlock, { passive: true });
+    document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") { unlock(); }
+    });
 });
 
 EM_JS(unsigned int, pq_js_audio_add_buffer, (const unsigned char *content, unsigned int content_len), {
@@ -1147,6 +1305,15 @@ EMSCRIPTEN_KEEPALIVE void pq_set_vsync(int on) { pq_js_set_vsync(on); }
 EMSCRIPTEN_KEEPALIVE void pq_frame_now(void) { pq_js_frame_now(); }
 EMSCRIPTEN_KEEPALIVE int pq_probe(void) { return pq_js_probe(); }
 EMSCRIPTEN_KEEPALIVE void pq_audio_stop_all(void) { pq_js_audio_stop_all(); }
+EMSCRIPTEN_KEEPALIVE int pq_is_touch_enabled(void) { return pq_js_is_touch_enabled(); }
+EMSCRIPTEN_KEEPALIVE int pq_is_mobile(void) { return pq_js_is_mobile(); }
+EMSCRIPTEN_KEEPALIVE int pq_is_fullscreen(void) { return pq_js_sapp_is_fullscreen(); }
+EMSCRIPTEN_KEEPALIVE int pq_is_mouse_inside(void) { return pq_js_is_mouse_inside(); }
+EMSCRIPTEN_KEEPALIVE int pq_screen_orientation(void) { return pq_js_screen_orientation(); }
+EMSCRIPTEN_KEEPALIVE void pq_lock_screen_orientation(int mode) { pq_js_lock_screen_orientation(mode); }
+EMSCRIPTEN_KEEPALIVE void pq_unlock_screen_orientation(void) { pq_js_unlock_screen_orientation(); }
+EMSCRIPTEN_KEEPALIVE void pq_safe_area_insets(float *out) { pq_js_safe_area_insets(out); }
+EMSCRIPTEN_KEEPALIVE void pq_vibrate(unsigned int duration_ms) { pq_js_vibrate(duration_ms); }
 
 /*
  * Called once from Rust before miniquad starts. Publishes the addresses of

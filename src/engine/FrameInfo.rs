@@ -26,6 +26,10 @@ pub static SCREEN_WIDTH: AtomicF32 = AtomicF32::new(0.);
 
 pub static IS_MOBILE: AtomicBool = AtomicBool::new(false);
 pub static IS_BROWSER_TOUCH_DETECTED: AtomicBool = AtomicBool::new(false);
+pub static IS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+pub static TOUCHES: LazyLock<Mutex<Vec<mq::Touch>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
 
 pub static LAST_KEY_PRESSED: Mutex<Option<KeyCode>> = Mutex::new(None);
 pub static CHAR_PRESSED_QUEUE: Mutex<VecDeque<char>> = Mutex::new(VecDeque::new());
@@ -92,6 +96,21 @@ pub fn update_frame_info(){
         SCREEN_HEIGHT.store(mq::screen_height(), Ordering::Relaxed);
         SCREEN_WIDTH.store(mq::screen_width(), Ordering::Relaxed);
         {
+            // macroquad::input::touches() returns raw physical coordinates from miniquad
+            // without dividing by dpi_scale (unlike mouse_position() and screen_width()).
+            // Normalize here so touches() matches screen_width()/screen_height()/Camera2D.
+            let dpi = mq::screen_dpi_scale();
+            let inv_dpi = if dpi > 0.0 { 1.0 / dpi } else { 1.0 };
+            let touches: Vec<mq::Touch> = mq::touches()
+                .into_iter()
+                .map(|mut t| {
+                    t.position *= inv_dpi;
+                    t
+                })
+                .collect();
+            *TOUCHES.lock().unwrap() = touches;
+        }
+        {
             let left = is_mouse_button_down(MouseButton::Left);
             let middle = is_mouse_button_down(MouseButton::Middle);
             let right = is_mouse_button_down(MouseButton::Right);
@@ -155,6 +174,7 @@ pub fn update_frame_info(){
     {
         IS_MOBILE.store(crate::web::is_mobile(), Ordering::Relaxed);
         IS_BROWSER_TOUCH_DETECTED.store(crate::web::is_touch_enabled(), Ordering::Relaxed);
+        IS_FULLSCREEN.store(crate::web::is_fullscreen(), Ordering::Relaxed);
     }
 }
 
@@ -181,6 +201,15 @@ pub fn clear_input_queue() {
 
     if let Ok(mut mouse_released) = MOUSE_BUTTON_RELEASED.lock() {
         mouse_released.clear();
+    }
+
+    if let Ok(mut touches) = TOUCHES.lock() {
+        touches.retain(|t| !matches!(t.phase, mq::TouchPhase::Ended | mq::TouchPhase::Cancelled));
+        for t in touches.iter_mut() {
+            if matches!(t.phase, mq::TouchPhase::Started | mq::TouchPhase::Moved) {
+                t.phase = mq::TouchPhase::Stationary;
+            }
+        }
     }
 
     MOUSE_WHEEL.store(mq::Vec2::ZERO, Ordering::Relaxed);

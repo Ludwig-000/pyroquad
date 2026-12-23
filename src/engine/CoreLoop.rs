@@ -100,8 +100,6 @@ pub enum Command {
     MeasureText{text: String, font: Option<mq::Font>, font_size: u16, font_scale: f32, sender: PSender<TextDimensions>},
     BuildTextureAtlas,
     SetPcAssetFolder(String),
-    Touches(PSender<Vec<Touch>>),
-    TouchesLocal(PSender<Vec<Touch>>),
     SimulateMouseWithTouch(bool),
     LoadTTFFOnt{
         path: String,
@@ -579,14 +577,6 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                     mq::build_textures_atlas();
                 },
                 Command::SetPcAssetFolder(path)=> mq::set_pc_assets_folder(&path),
-                Command::Touches(sender)=>{
-                    let touches = mq::touches();
-                    let _ = sender.send(touches);
-                }
-                Command::TouchesLocal(sender)=>{
-                    let touches = mq::touches_local();
-                    let _ = sender.send(touches);
-                }
                 Command::SimulateMouseWithTouch(option)=>{
                     mq::simulate_mouse_with_touch(option);
                 }
@@ -610,7 +600,12 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                 Command::RequestNewScreenSize { width, height }
                     => mq::request_new_screen_size(width, height),
                 Command::PreventQuit => mq::prevent_quit(),
-                Command::SetFullscreen(fullscreen) => mq::set_fullscreen(fullscreen),
+                Command::SetFullscreen(fullscreen) => {
+                    mq::set_fullscreen(fullscreen);
+                    #[cfg(not(target_os = "emscripten"))]
+                    crate::engine::FrameInfo::IS_FULLSCREEN
+                        .store(fullscreen, std::sync::atomic::Ordering::Relaxed);
+                }
                 Command::IsQuitRequested(sender)=>{
                     let is_quit_requested = mq::is_quit_requested();
                     let _ = sender.send(is_quit_requested);

@@ -1,5 +1,6 @@
 from ._pyroquad import * #type: ignore
 from ._pyroquad import InternalGL  #type: ignore
+from ._pyroquad import Mobile  #type: ignore
 from ._pyroquad import futures as futures  #type: ignore
 
 # we export Color seperately, to keep the module file readable.

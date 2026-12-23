@@ -129,31 +129,49 @@ pub fn simulate_mouse_with_touch(option: bool) {
 }
 
 
-/// Return touches with positions in pixels.
+/// Return active touches with positions in logical screen pixels
+/// (`[0..screen_width(), 0..screen_height()]`), matching `get_mouse_position()`
+/// and `Camera2D.screen_to_world()`.
 #[pyfunction]
-pub fn touches() -> PyResult<Vec<Touch>> {
-    let (sender, receiver) = PChannel::channel();
-    COMMAND_QUEUE.push(  Command::Touches(sender));
-    let touches = receiver.recv()?;
-    Ok(touches.into_iter().map( Into::into ).collect())
+pub fn touches() -> Vec<Touch> {
+    FrameInfo::TOUCHES
+        .lock()
+        .unwrap()
+        .iter()
+        .cloned()
+        .map(Into::into)
+        .collect()
 }
 
 
-/// Return touches with positions in range [-1, 1].
+/// Return active touches with positions normalized to `[-1, 1]`.
 #[pyfunction]
-pub fn touches_local() -> PyResult<Vec<Touch>> {
-    let (sender, receiver) = PChannel::channel();
-    COMMAND_QUEUE.push(  Command::TouchesLocal(sender));
-    let touches = receiver.recv()?;
-    Ok(
-        touches.into_iter().map( Into::into ).collect()
-    )
+pub fn touches_local() -> Vec<Touch> {
+    let sw = FrameInfo::SCREEN_WIDTH.load(std::sync::atomic::Ordering::Relaxed);
+    let sh = FrameInfo::SCREEN_HEIGHT.load(std::sync::atomic::Ordering::Relaxed);
+    let touches = FrameInfo::TOUCHES.lock().unwrap();
+    touches
+        .iter()
+        .map(|t| {
+            let pos = if sw > 0.0 && sh > 0.0 {
+                Vec2::new((t.position.x / sw) * 2.0 - 1.0, (t.position.y / sh) * 2.0 - 1.0)
+            } else {
+                Vec2::ZERO()
+            };
+            Touch {
+                id: t.id,
+                phase: t.phase.into(),
+                position: pos,
+            }
+        })
+        .collect()
 }
 
 
 
-#[pyclass(from_py_object)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39"))), pyclass(eq, hash, frozen, immutable_type, from_py_object))]
+#[cfg_attr(not(all(feature = "abi_314", not(any(feature = "abi_310", feature = "abi_39")))), pyclass(eq, hash, frozen, from_py_object))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum TouchPhase{
     Started,
     Stationary,
@@ -185,8 +203,8 @@ impl From<TouchPhase> for macroquad::prelude::TouchPhase{
 }
 
 
-#[pyclass(from_py_object)]
-#[derive(Debug, Clone, Copy)]
+#[pyclass(eq, from_py_object)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Touch{
     #[pyo3(get,set)]
     pub id: u64,
@@ -201,6 +219,13 @@ impl Touch{
     #[new]
     pub const fn new(id: u64, phase: TouchPhase, position: Vec2) -> Touch{
         Touch{id, phase, position}
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Touch(id={}, phase=TouchPhase.{:?}, position=Vec2({}, {}))",
+            self.id, self.phase, self.position.x, self.position.y
+        )
     }
 }
 
