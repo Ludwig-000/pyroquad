@@ -1880,23 +1880,36 @@ class Menue():
             show_mouse(True)
 
 class ShaderManager():
+    # Post-processing uses framebuffer blending instead of `_ScreenTexture`,
+    # because `_ScreenTexture` cannot sample the multisampled offscreen target
+    # used on the web and produces a black screen.
     def __init__(self):
         self.glow = ShaderManager.__glow()
-        self.glow.set_uniform("uGlowPos", UniformType.Float2([500,500]))
-        self.color_grading = Material.COLOR_GRADING
-        self.color_grading.set_uniform("temperature", UniformType.Float1([-0.2]))
-        self.color_grading.set_uniform("tint", UniformType.Float1([0.1]))
-        self.color_grading.set_uniform("contrast", UniformType.Float1([0.85]))
+        self.glow.set_uniform("uGlowPos", UniformType.Float2([500, 500]))
+        self.grade_mul = ShaderManager.__solid_blend(
+            "color_grading_mul",
+            BlendState(Equation.Add, BlendFactor.Zero(), BlendFactor.Value(BlendValue.SourceColor)),
+        )
+        self.grade_add = ShaderManager.__solid_blend(
+            "color_grading_add",
+            BlendState(Equation.Add, BlendFactor.One(), BlendFactor.One()),
+        )
+        self.grading_active = False
 
     def update_uniforms(self):
         if SceneManager.current_active_scene >= 3:
-            self.color_grading.set_uniform("temperature", UniformType.Float1([-0.15]))
-            self.color_grading.set_uniform("tint", UniformType.Float1([0.1]))
-            self.color_grading.set_uniform("contrast", UniformType.Float1([0.9]))
+            temperature, tint, contrast = -0.15, 0.1, 0.9
+            scale = [
+                (1.0 + 0.2 * temperature) * contrast,
+                (1.0 - 0.2 * tint) * contrast,
+                (1.0 - 0.2 * temperature) * contrast,
+            ]
+            bias = 0.5 * (1.0 - contrast)
+            self.grade_mul.set_uniform("uColor", UniformType.Float3(scale))
+            self.grade_add.set_uniform("uColor", UniformType.Float3([bias, bias, bias]))
+            self.grading_active = True
         else:
-            self.color_grading.set_uniform("temperature", UniformType.Float1([0]))
-            self.color_grading.set_uniform("tint", UniformType.Float1([0]))
-            self.color_grading.set_uniform("contrast", UniformType.Float1([1]))
+            self.grading_active = False
 
         pos = Vec2(0, 0)
         for trigger in level_triggers.triggers:
@@ -1908,6 +1921,44 @@ class ShaderManager():
         # world_to_screen gives logical pixels, the shader works in real framebuffer pixels
         pos = pos * screen_dpi_scale()
         self.glow.set_uniform("uGlowPos", UniformType.Float2([pos.x, pos.y]))
+
+    def draw_color_grading(self):
+        if not self.grading_active:
+            return
+        self.grade_mul.start_using()
+        draw_rectangle()
+        self.grade_add.start_using()
+        draw_rectangle()
+        use_default_material()
+
+    @staticmethod
+    def __solid_blend(name: str, color_blend: BlendState) -> Material:
+        vert = """#version 100
+        attribute vec3 position;
+        attribute vec2 texcoord;
+        attribute vec4 color0;
+
+        void main() {
+            gl_Position = vec4(texcoord * 2.0 - 1.0, 0.0, 1.0);
+        }
+        """
+        frag = """#version 100
+        precision mediump float;
+
+        uniform vec3 uColor;
+
+        void main() {
+            gl_FragColor = vec4(uColor, 1.0);
+        }
+        """
+        keep_alpha = BlendState(Equation.Add, BlendFactor.Zero(), BlendFactor.One())
+        return Material(
+            vertex_shader=vert,
+            fragment_shader=frag,
+            name=name,
+            uniform_descriptions=[UniformDesc.Float3("uColor")],
+            pipeline_params=PipelineParams(color_blend=color_blend, alpha_blend=keep_alpha),
+        )
 
     @staticmethod
     def __glow() -> Material:
@@ -1932,28 +1983,33 @@ class ShaderManager():
 
         varying vec2 screen_uv;
         uniform vec2 uGlowPos;
-        uniform sampler2D _ScreenTexture;
 
         const float RADIUS   = 300.0;
         const float STRENGTH = 0.6;
 
         void main() {
-            vec4 col = texture2D(_ScreenTexture, screen_uv);
-
             float height = gl_FragCoord.y / screen_uv.y;
             vec2 pixel   = vec2(gl_FragCoord.x, height - gl_FragCoord.y);
 
             float dist = distance(pixel, uGlowPos);
             float glow = 1.0 - smoothstep(0.0, RADIUS, dist);
-            vec3 c     = col.rgb * (1.0 + STRENGTH * glow);
-            gl_FragColor = vec4(c, col.a);
+            gl_FragColor = vec4(vec3(STRENGTH * glow), 1.0);
         }
         """
-        mat = Material(vertex_shader=vert, fragment_shader=frag,
-                       name="post_processing",
-                       uniform_descriptions=[UniformDesc.Float2("uGlowPos")],
-                       pipeline_params=PipelineParams())
-        return mat
+        # src * dst + dst = dst * (1.0 + STRENGTH * glow)
+        color_blend = BlendState(
+            Equation.Add,
+            BlendFactor.Value(BlendValue.DestinationColor),
+            BlendFactor.One(),
+        )
+        keep_alpha = BlendState(Equation.Add, BlendFactor.Zero(), BlendFactor.One())
+        return Material(
+            vertex_shader=vert,
+            fragment_shader=frag,
+            name="post_processing",
+            uniform_descriptions=[UniformDesc.Float2("uGlowPos")],
+            pipeline_params=PipelineParams(color_blend=color_blend, alpha_blend=keep_alpha),
+        )
 
 # profiler = Profiler(interval=0.1)
 # profiler.start()
@@ -2091,9 +2147,7 @@ def launch():
             draw_rectangle()
             use_default_material()
 
-        shader_manager.color_grading.start_using()
-        draw_rectangle()
-        use_default_material()
+        shader_manager.draw_color_grading()
 
 
         enemy_spawner.draw_warnings()
