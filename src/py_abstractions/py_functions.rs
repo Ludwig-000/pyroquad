@@ -129,7 +129,7 @@ pub fn activate_engine(py: Python<'_>, conf: Option<Config>) -> PyResult<()>{
                 crate::engine::EngineSetup::setup_engine();
                 crate::engine::FrameInfo::update_frame_info();
                 // we make sure frame info is updated, so that statics are initialized.
-                let _ = tx.send(());
+                let _ = tx.send({});
                 
                 crate::engine::CoreLoop::proccess_commands_loop().await;
 

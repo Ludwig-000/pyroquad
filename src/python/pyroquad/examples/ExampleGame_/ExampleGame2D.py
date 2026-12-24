@@ -12,7 +12,146 @@ from .utils import *
 from .custom_assets import load_all_assets
 tileSize = 32
 
+class InputManager():
 
+    @staticmethod
+    def hover() -> Vec2:
+        if not Mobile.is_mobile():
+            return get_mouse_position()
+
+        b = touches()
+        if b.__len__() == 0:
+            return Vec2.ZERO
+        return b[0].position
+
+
+    __mouse_press_pos: Vec2 | None = None
+    @staticmethod
+    def click() -> None | Vec2:
+        if InputManager.__mouse_press_pos is None and MouseButton.Left in get_mouse_buttons_pressed():
+            InputManager.__mouse_press_pos = get_mouse_position()
+        if (
+            InputManager.__mouse_press_pos is not None
+            and MouseButton.Left not in get_mouse_buttons_down()
+            and MouseButton.Left not in get_mouse_buttons_released()
+        ):
+            InputManager.__mouse_press_pos = None
+
+        if MouseButton.Left in get_mouse_buttons_released():
+            start: Vec2 | None = InputManager.__mouse_press_pos
+            end: Vec2 = get_mouse_position()
+            if start is None:
+                return None
+
+            if start.distance( rhs=end ) > 50:
+                InputManager.__mouse_press_pos = None
+                return None
+            
+            return get_mouse_position()
+        return None
+
+    
+    __movement_radial_event: None | Touch = None
+    __movement_radial_starting_pos: None | Vec2 = None
+    @staticmethod
+    def move_dir() -> Vec2:
+        """ returns a vector of (0.0, 0.0) to (1.0, 1.0)"""
+        if not Mobile.is_mobile():
+            v = Vec2.ZERO
+            keys = get_keys_down()
+            if KeyCode.W in keys: v += Vec2(+0, -1)
+            if KeyCode.A in keys: v += Vec2(-1, +0)
+            if KeyCode.S in keys: v += Vec2(+0, +1)
+            if KeyCode.D in keys: v += Vec2(+1, +0)
+            v = v.normalize_or_zero()
+            return v
+
+        else:
+            active_touches = [t for t in touches() if t.phase not in (TouchPhase.Ended, TouchPhase.Cancelled)]
+            # update event
+            if InputManager.__movement_radial_event is not None:
+                inside = False
+                for ev in active_touches:
+                    if ev.id == InputManager.__movement_radial_event.id: #type: ignore
+                        inside = True
+                        InputManager.__movement_radial_event = ev
+                        break
+                if not inside:
+                    InputManager.__movement_radial_event = None
+                    InputManager.__movement_radial_starting_pos = None
+            
+            # setup radial if not set up:
+            if InputManager.__movement_radial_event is None:
+                for touch in active_touches:
+                    if InputManager.__attack_radial_event and InputManager.__attack_radial_event.id == touch.id: continue
+                    bounds = Rectangle.from_xy(0, 0, screen_width() / 2, screen_height())
+                    if Rectangle( touch.position, 0, Vec2.ONE ).collides_with(bounds):
+                        # we found a new radial request:
+                        InputManager.__movement_radial_event = touch
+                        InputManager.__movement_radial_starting_pos = touch.position
+                        break
+
+            if InputManager.__movement_radial_event is None:
+                return Vec2.ZERO
+            else:
+                v: Vec2 = InputManager.__movement_radial_event.position - InputManager.__movement_radial_starting_pos #type: ignore
+                v = v.normalize_or_zero()
+                return v
+            
+    __attack_radial_event: None | Touch = None
+    __attack_radial_starting_pos: None | Vec2 = None
+    @staticmethod
+    def attack_dir_mobile() -> Vec2:
+        """ returns a vector of (0.0, 0.0) to (1.0, 1.0)"""
+        if not Mobile.is_mobile():
+            raise Exception("can only handle mobile.")
+
+        else:
+            active_touches = [t for t in touches() if t.phase not in (TouchPhase.Ended, TouchPhase.Cancelled)]
+            # update event
+            if InputManager.__attack_radial_event is not None:
+                inside = False
+                for ev in active_touches:
+                    if ev.id == InputManager.__attack_radial_event.id: #type: ignore
+                        inside = True
+                        InputManager.__attack_radial_event = ev
+                        break
+                if not inside:
+                    InputManager.__attack_radial_event = None
+                    InputManager.__attack_radial_starting_pos = None
+            
+            # setup radial if not set up:
+            if InputManager.__attack_radial_event is None:
+                for touch in active_touches:
+                    if InputManager.__movement_radial_event and InputManager.__movement_radial_event.id == touch.id: continue
+                    bounds = Rectangle.from_xy(screen_width() / 2, 0, screen_width(), screen_height())
+                    if Rectangle( touch.position, 0, Vec2.ONE ).collides_with(bounds):
+                        # we found a new radial request:
+                        InputManager.__attack_radial_event = touch
+                        InputManager.__attack_radial_starting_pos = touch.position
+                        break
+
+            if InputManager.__attack_radial_event is None:
+                return Vec2.ZERO
+            else:
+                v: Vec2 = InputManager.__attack_radial_event.position - InputManager.__attack_radial_starting_pos #type: ignore
+                v = v.normalize_or_zero()
+                return v
+    @staticmethod
+    def draw_radials():
+        if InputManager.__movement_radial_event is not None and InputManager.__movement_radial_starting_pos is not None:
+            s: Vec2 = camera.screen_to_world(InputManager.__movement_radial_starting_pos)
+            e: Vec2 = camera.screen_to_world(InputManager.__movement_radial_event.position)
+            e = (e-s).clamp_length_max(250) + s
+            draw_poly(x=s.x, y=s.y, sides=100, radius=200, rotation=0,color= Color(1,1,1, 0.3))
+            draw_poly(x=e.x, y=e.y, sides=100, radius=50, rotation=0,color= Color(0.9, 0.1, 0.1, 0.8))
+        if InputManager.__attack_radial_event is not None and InputManager.__attack_radial_starting_pos is not None:
+            s: Vec2 = camera.screen_to_world(InputManager.__attack_radial_starting_pos)
+            e: Vec2 = camera.screen_to_world(InputManager.__attack_radial_event.position)
+            e = (e-s).clamp_length_max(250) + s
+
+            draw_poly(x=s.x, y=s.y, sides=100, radius=200, rotation=0,color= Color(1,1,1, 0.3))
+            draw_poly(x=e.x, y=e.y, sides=100, radius=50, rotation=0,color= Color(0.9, 0.1, 0.1, 0.8))
 
 class DEBUG():
     this_frame_draw_calls = 0
@@ -21,7 +160,7 @@ class DEBUG():
 def quit_program():
     show_mouse(True)
     set_cursor_grab(False)
-    AudioManager.__mute_toggle = True
+    AudioManager.mute()
     examples.loading_screen(lambda a: a, range(0), "Bye Bye")
 
 class Button():
@@ -38,7 +177,9 @@ class Button():
         self.button_label = label
         
     def draw(self):
-        pos = camera.screen_to_world( get_mouse_position())
+        pos = camera.screen_to_world( InputManager.hover() )
+
+
         temp_rec = Rectangle(pos, 0, Vec2.ONE,Color.INVISIBLE) # we create a tiny rectangle at the mouse position for convenience.
 
         if self.button_tex is None: # highlighting via color
@@ -66,8 +207,9 @@ class Button():
         )
 
     def check(self) -> bool:
-        if MouseButton.Left in get_mouse_buttons_pressed():
-            pos = camera.screen_to_world( get_mouse_position())
+        click: Vec2 | None = InputManager.click()
+        if click is not None:
+            pos = camera.screen_to_world( click )
             temp_rec = Rectangle(pos, 0, Vec2.ONE,Color.INVISIBLE)
             if temp_rec.collides_with(self.button):
                 AudioManager.push_sound(sounds.get("select_button")) #type: ignore
@@ -251,6 +393,8 @@ class Player():
     attack_sprite: Sprite | None =  None
     attack_animation_index = 0
     attack_frames: list[Texture2D] = []
+    attack_direction: Vec2 = Vec2.ZERO
+    attack_rotation: float = 0.0
     last_attack_animation_switch  = time.time()
 
     hitbox_visual_offset = Vec2(0,tileSize/2)
@@ -272,20 +416,13 @@ class Player():
         dt = get_delta_time()
         keys = get_keys_down()
 
-        dir = Vec2.ZERO
-        if KeyCode.W in keys: dir -= Vec2(0,1)
-        if KeyCode.S in keys: dir += Vec2(0,1)
-        if KeyCode.A in keys: dir -= Vec2(1,0)
-        if KeyCode.D in keys: dir += Vec2(1,0)
-
-        if not dir == Vec2.ZERO:
+        direction = InputManager.move_dir() *self.speed * dt
+        if not direction == Vec2.ZERO:
             Player.has_moved_once = True
-        direction = dir.normalize_or_zero() *self.speed * dt
-        
+
         direction = no_nav_area.check_move(self.hitbox, direction, False)
         
         
-
         # updating the visuals.
         new_position = self.hitbox.position + direction
         has_moved = not (new_position == self.hitbox.position)
@@ -303,19 +440,28 @@ class Player():
         
         # update slash visual
         def update_slash_visual():
-
-            lhs: Vec2 = self.hitbox.position
-            rhs = camera.screen_to_world(get_mouse_position())
-            direction = (rhs - lhs).normalize_or_zero() * 100
+            if Mobile.is_mobile():
+                attack_dir = InputManager.attack_dir_mobile()
+                if attack_dir != Vec2.ZERO:
+                    self.attack_direction = attack_dir * 100
+                    self.attack_rotation = self.attack_direction.to_angle()
+                    if self.attack_sprite is None: # we are not currently attacking
+                        AudioManager.push_sound(sounds.get("whoosh"), relative_volume=1) #type: ignore
+                        self.attack_animation_index = 0
+                        self.attack_sprite = Sprite([Rectangle( self.hitbox.position + self.attack_direction, self.attack_rotation, Vec2.splat(150), Color.WHITE, self.attack_frames[self.attack_animation_index] )])
+                        self.last_attack_animation_switch = time.time()
+            else:
+                lhs: Vec2 = self.hitbox.position
+                rhs = camera.screen_to_world(get_mouse_position())
+                self.attack_direction = (rhs - lhs).normalize_or_zero() * 100
+                self.attack_rotation = self.attack_direction.to_angle()
+                if MouseButton.Left in get_mouse_buttons_pressed(): # start a new attack
+                    if self.attack_sprite is None: # we are not currently attacking
+                        AudioManager.push_sound(sounds.get("whoosh"), relative_volume=2) #type: ignore
+                        self.attack_animation_index = 0
+                        self.attack_sprite = Sprite([Rectangle( self.hitbox.position + self.attack_direction, self.attack_rotation, Vec2.splat(150), Color.WHITE, self.attack_frames[self.attack_animation_index] )])
+                        self.last_attack_animation_switch = time.time()
             
-            rot = direction.to_angle()
-
-            if MouseButton.Left in get_mouse_buttons_pressed(): # start a new attack
-                if self.attack_sprite is None: # we are not currently attacking
-                    AudioManager.push_sound(sounds.get("whoosh"), relative_volume=2) #type: ignore
-                    self.attack_animation_index = 0
-                    self.attack_sprite = Sprite([Rectangle( self.hitbox.position + direction, rot, Vec2.splat(150), Color.WHITE, self.attack_frames[self.attack_animation_index] )])
-                    self.last_attack_animation_switch = time.time()
             
             if self.attack_sprite is not None: # check if we step the attack animation
                 if self.last_attack_animation_switch < time.time() - 0.05:
@@ -325,7 +471,7 @@ class Player():
                         return
                     else: # step animation
                         self.attack_animation_index +=1
-                        self.attack_sprite = Sprite([Rectangle( self.hitbox.position + direction, rot, Vec2.splat(150), Color.WHITE, self.attack_frames[self.attack_animation_index] )])
+                        self.attack_sprite = Sprite([Rectangle( self.hitbox.position + self.attack_direction, self.attack_rotation, Vec2.splat(150), Color.WHITE, self.attack_frames[self.attack_animation_index] )])
         update_slash_visual()
 
         # draw directional arrow
@@ -1111,14 +1257,22 @@ class KeyHints():
 
     def draw(self):
         global player
-        
-        if KeyHints.__should_display_key_hints and (Player.has_moved_once == False):
-            self.w.draw()
-            self.a.draw()
-            self.s.draw()
-            self.d.draw()
-            self.esc.draw()
-        if SceneManager.current_active_scene == 2 and player.hitbox.position.x < 1300 and player.hitbox.position.x > 800:
+        if not Mobile.is_mobile():
+            if KeyHints.__should_display_key_hints and (Player.has_moved_once == False):
+                self.w.draw()
+                self.a.draw()
+                self.s.draw()
+                self.d.draw()
+                self.esc.draw()
+        else:
+            if KeyHints.__should_display_key_hints and (Player.has_moved_once == False):
+                sw = 2194.0
+                sh = 1234.0
+                Rectangle.from_xy(0, 0, sw / 2, sh, Color(0.9, 0.9, 0.9, 0.4)).draw()
+                draw_text("press to move", 350, 300, font_size=70)
+                Rectangle.from_xy(sw / 2, 0, sw, sh, Color(0.9, 0.4, 0.4, 0.4)).draw()
+                draw_text("press to attack", sw / 2 + 320, 300, font_size=70)
+        if not Mobile.is_mobile() and SceneManager.current_active_scene == 2 and player.hitbox.position.x < 1300 and player.hitbox.position.x > 800:
             self.attack_hint.draw()
 
 class Tree(Sprite):
@@ -1463,13 +1617,16 @@ class Hud():
         self._draw_hp_bar(player.health/player.max_hp, player.hitbox.position)
 
         # draw the mouse overlay
-        if mouse_inside_window():
-            show_mouse(False)
-            offset = Vec2(15 * (screen_width()/ 2194.0) ,15 * (screen_height()/ 1234.0))
-            self.mouse_visual.position = Camera2D.screen_to_world(camera, get_mouse_position() + offset)
-            self.mouse_visual.draw()
+        if Mobile.is_mobile():
+            InputManager.draw_radials()
         else:
-            show_mouse(True)
+            if mouse_inside_window():
+                show_mouse(False)
+                offset = Vec2(15 * (screen_width()/ 2194.0) ,15 * (screen_height()/ 1234.0))
+                self.mouse_visual.position = Camera2D.screen_to_world(camera, get_mouse_position() + offset)
+                self.mouse_visual.draw()
+            else:
+                show_mouse(True)
 
 class SceneManager():
     current_active_scene: int = 0
@@ -1722,7 +1879,7 @@ class Menue():
         self.death_background  = [
             Rectangle(Vec2(1300, 1234.0/2),0, Vec2(2194.0, 1234.0), Color.WHITE, textures.get("skull_screen")),
             Rectangle(Vec2(600, tileSize*15),0, Vec2(tileSize*30,tileSize*5), Color(1,1,1,0.5)),
-            Button(Vec2(300, tileSize*25), Vec2(tileSize*10,tileSize*2), button_color=Color(0.7,0.7,0.7,1),label="Perservere"),
+            Button(Vec2(300, tileSize*25), Vec2(tileSize*10,tileSize*2), button_color=Color(0.7,0.7,0.7,1),label="Persevere"),
             Button(Vec2(300, tileSize*28), Vec2(tileSize*10,tileSize*2), button_color=Color(0.7,0.7,0.7,1),label="Give up"),
             Button(Vec2(300, tileSize*31), Vec2(tileSize*10,tileSize*2), button_color=Color(0.7,0.7,0.7,1),label="Toggle Fullscreen"),
             Button(Vec2(300, tileSize*34), Vec2(tileSize*10,tileSize*2), button_color=Color(0.7,0.7,0.7,1),label="Toggle Mute Audio"),
@@ -1826,7 +1983,7 @@ class Menue():
                 for item in self.death_background:
                     if isinstance(item, Button):
                         if item.check():
-                            if item.button_label == "Perservere":
+                            if item.button_label == "Persevere":
                                 clear_input_queue()
                                 AudioManager.set_background_sound(sounds.get("birds"))
                                 return False
@@ -1867,6 +2024,8 @@ class Menue():
             return False
         
     def draw_mouse(self):
+        if Mobile.is_mobile():
+            return
 
         offset = Vec2(8 * (screen_width()/ 2194.0) ,10 * (screen_height()/ 1234.0))
         global camera
@@ -2039,7 +2198,7 @@ no_nav_area = NoNavArea(0)
 middle_layer = MiddleLayer(0)
 level_triggers = LevelTriggers(0)
 
-
+Mobile.lock_screen_orientation(Mobile.ScreenOrientation.Landscape)
 
 
 def launch():
@@ -2066,39 +2225,39 @@ def launch():
                 quit_program()
                 print("Bye")
                 break
-        if KeyCode.L in get_keys_pressed():
-            val  = menue.start(2)
-            if val:
-                quit_program()
-                print("Bye")
-                break
-        if KeyCode.O in get_keys_pressed():
-            enemies.append(
-                BasicEnemy(Vec2.splat(500), SceneManager.current_active_scene)
-            )
-            enemies.append(
-                ProjectileEnemy(Vec2.splat(500), SceneManager.current_active_scene, enemy_projectiles)
-            )
-        if KeyCode.K in get_keys_pressed():
-            enemies.clear()
-        if KeyCode.O in get_keys_pressed() and KeyCode.LeftShift in get_keys_down():
-            for i in range(10):
-                enemies.append(
-                BasicEnemy(Vec2.splat(500), SceneManager.current_active_scene)
-                )
+        # if KeyCode.L in get_keys_pressed():
+        #     val  = menue.start(2)
+        #     if val:
+        #         quit_program()
+        #         print("Bye")
+        #         break
+        # if KeyCode.O in get_keys_pressed():
+        #     enemies.append(
+        #         BasicEnemy(Vec2.splat(500), SceneManager.current_active_scene)
+        #     )
+        #     enemies.append(
+        #         ProjectileEnemy(Vec2.splat(500), SceneManager.current_active_scene, enemy_projectiles)
+        #     )
+        # if KeyCode.K in get_keys_pressed():
+        #     enemies.clear()
+        # if KeyCode.O in get_keys_pressed() and KeyCode.LeftShift in get_keys_down():
+        #     for i in range(10):
+        #         enemies.append(
+        #         BasicEnemy(Vec2.splat(500), SceneManager.current_active_scene)
+        #         )
 
-        if KeyCode.Key0 in get_keys_pressed():
-            SceneManager.switch_scene(0, True)
-        if KeyCode.Key1 in get_keys_pressed():
-            SceneManager.switch_scene(1, True)
-        if KeyCode.Key2 in get_keys_pressed():
-            SceneManager.switch_scene(2, True)
-        if KeyCode.Key3 in get_keys_pressed():
-            SceneManager.switch_scene(3, True)
-        if KeyCode.Key4 in get_keys_pressed():
-            SceneManager.switch_scene(4, True)
-        if KeyCode.Key5 in get_keys_pressed():
-            SceneManager.switch_scene(5, True)
+        # if KeyCode.Key0 in get_keys_pressed():
+        #     SceneManager.switch_scene(0, True)
+        # if KeyCode.Key1 in get_keys_pressed():
+        #     SceneManager.switch_scene(1, True)
+        # if KeyCode.Key2 in get_keys_pressed():
+        #     SceneManager.switch_scene(2, True)
+        # if KeyCode.Key3 in get_keys_pressed():
+        #     SceneManager.switch_scene(3, True)
+        # if KeyCode.Key4 in get_keys_pressed():
+        #     SceneManager.switch_scene(4, True)
+        # if KeyCode.Key5 in get_keys_pressed():
+        #     SceneManager.switch_scene(5, True)
 
 
         # logic

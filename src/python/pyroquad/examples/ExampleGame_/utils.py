@@ -44,6 +44,11 @@ class AudioManager():
             else:
                 sound.set_sound_volume(AudioManager.__global_volume * relative_volue)
 
+    @staticmethod
+    def mute():
+        if not AudioManager.__mute_toggle:
+            AudioManager.toggle_mute()
+
 
 
 
