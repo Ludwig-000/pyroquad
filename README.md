@@ -18,7 +18,7 @@ This is a Python game engine based on [macroquad](https://github.com/not-fl3/mac
 ![2D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/2d_screenshot.png)
 
 >## and 3D:
-![3D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/WaterShader.png)
+![3D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/WaterShader.PNG)
 
 
 
