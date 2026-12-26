@@ -55,3 +55,7 @@ dist/
 run_web.bat
 __pycache__/
 *.pyc
+
+
+asteroid_belt.py
+Marbles.py

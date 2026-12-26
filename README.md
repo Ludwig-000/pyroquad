@@ -20,6 +20,8 @@ This is a Python game engine based on [macroquad](https://github.com/not-fl3/mac
 >## and 3D:
 ![3D Screenshot](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/WaterShader.PNG)
 
+![3D Asteroids](https://raw.githubusercontent.com/Ludwig-000/pyroquad/refs/heads/main/docs/Asteroids.webp)
+
 
 
 >## How to run in the browser:

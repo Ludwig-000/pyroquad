@@ -14,6 +14,7 @@ use macroquad::models::DrawSphereParams;
 use macroquad::prelude as mq;
 use macroquad::audio as au;
 use macroquad::text::TextDimensions;
+use macroquad::time::get_frame_time;
 use macroquad::window::get_internal_gl;
 use pyo3::PyErr;
 
@@ -25,10 +26,13 @@ use crate::engine::CameraManager::Camera;
 use crate::engine::CameraManager::clone_camera3d;
 use crate::engine::CameraManager::set_camera;
 use crate::engine::CameraManager::set_default_camera;
+use crate::engine::FrameInfo::DELTA_TIME;
 use crate::engine::Material::InnerMaterial;
 use crate::engine::Material::OuterMaterial;
 use crate::engine::MouseInsideScreen;
 use crate::engine::Objects::Cylinder::Cylinder;
+use crate::engine::Objects::ObjectManagement::ForceEngine;
+use crate::engine::Objects::ObjectManagement::ForceEngine::ForceKey;
 use crate::engine::Objects::ObjectManagement::ObjectStorage::ObjectKey;
 use crate::engine::Objects::Mesh::Mesh;
 use crate::engine::Objects::Pill::Pill;
@@ -48,6 +52,7 @@ use crate::py_abstractions::GL::GlEnum;
 use crate::py_abstractions::GL::implement_GlEnum;
 use crate::py_abstractions::Textures_and_Images::EngineTexImgEnum;
 use crate::py_abstractions::structs::ThreeDObjects::Collider::Collider;
+use crate::py_abstractions::structs::ThreeDObjects::ForceField::FFieldType;
 use crate::py_abstractions::structs::ThreeDObjects::PhysicsHandle::PhysicsEnum;
 use crate::py_abstractions::structs::TwoDObjects::Circle::Circle;
 use crate::py_abstractions::structs::TwoDObjects::Rectangle::Rectangle;
@@ -59,7 +64,13 @@ use crate::engine::Objects::ObjectManagement::ObjectStorage;
 use crate::engine::Objects::ObjectManagement::ObjectManagement;
 
 pub enum Command {
-
+    DeleteForceField {
+        key: ForceKey,
+    },
+    CreateForceField {
+        typ: FFieldType,
+        sender: PChannel::PSender<ForceKey>,
+    },
     SetMaterialUniform {
         mat: OuterMaterial,
         name: String,
@@ -400,6 +411,7 @@ pub static COMMAND_QUEUE: LazyLock<CommandQueue> = LazyLock::new(CommandQueue::n
 /// [`crate::web`].
 pub struct EngineState {
     pub object_storage: ObjectStorage::ObjectStorage,
+    pub force_engine: ForceEngine::ForceEngine,
     pub cam_memory: CamMemory,
     pub shader_manager: ShaderManager
 }
@@ -409,6 +421,7 @@ impl EngineState {
         let (basic_shader, skybox_shader)  = shader_load();
         Self {
             object_storage: ObjectStorage::ObjectStorage::new(),
+            force_engine: ForceEngine::ForceEngine::new(),
             cam_memory: CamMemory::new(),
             shader_manager: ShaderManager::new(basic_shader, skybox_shader)
         }
@@ -520,6 +533,12 @@ fn attach_depth_stencil(pass: miniquad::RenderPass, width: u32, height: u32, sam
 #[inline(always)]
 pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> {
             match command {
+                Command::DeleteForceField { key } => {
+                    st.force_engine.pop(key);
+                }
+                Command::CreateForceField { typ, sender } => {
+                    let _ = sender.send(st.force_engine.push(typ));
+                }
                 Command::LoadMaterial { vertex, frag, sender , name, uniform_desc, textures, pipeline_params} => {
                     
                     let res  = st.shader_manager.new_material(vertex, frag, name, uniform_desc, textures, pipeline_params);
@@ -669,6 +688,7 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                     let _ = sender.send(py_refs);
                 }
                 Command::ManuallyStepPhysics(distance)=>{
+                    st.force_engine.apply_forces(&mut st.object_storage.physics_world, distance);
                     st.object_storage.step_physics(distance);
                 }
                 Command::DrawAll3DObjects()=> {
@@ -1089,7 +1109,9 @@ pub async fn dispatch_async(command: Command, st: &mut EngineState) {
 
             let _ = sender.send(());
 
+            
             if let Some(physics_step) = physics_step {
+                st.force_engine.apply_forces(&mut st.object_storage.physics_world, physics_step);
                 st.object_storage.step_physics(physics_step);
             }
             mq::clear_background(BLACK); // 3d rendering is bugged if we don't clear.

@@ -361,6 +361,8 @@ pub async fn engine_loop() {
                     crate::engine::FrameInfo::update_frame_info();
 
                     if let Some(step) = physics_step {
+                        
+                        with_state(|state| state.force_engine.apply_forces(&mut state.object_storage.physics_world, step));
                         with_state(|state| state.object_storage.step_physics(step));
                     }
 
