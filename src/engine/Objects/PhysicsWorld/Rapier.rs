@@ -33,6 +33,7 @@ pub struct RapierWorld{
     pub islands: IslandManager,
     pub impulse_joints: ImpulseJointSet,
     pub multibody_joints: MultibodyJointSet,
+    pub soft_bodies: SoftBodySet,
 
     // possibly evil idk yet.
     pub ccd_solver: CCDSolver,
@@ -49,6 +50,7 @@ impl RapierWorld{
             islands: IslandManager::new(),
             impulse_joints: ImpulseJointSet::new(),
             multibody_joints: MultibodyJointSet::new(),
+            soft_bodies: SoftBodySet::new(),
             ccd_solver: CCDSolver::new(),
             integration_parameters: IntegrationParameters::default(),
         }
@@ -129,6 +131,7 @@ impl RapierWorld{
             &mut self.coll,
             &mut self.impulse_joints,
             &mut self.multibody_joints,
+            &mut self.soft_bodies,
             &mut self.ccd_solver,
             &(),
             &(),
@@ -447,6 +450,7 @@ impl RapierWorld{
             handle.collider_handle, 
             &mut self.islands,
             &mut self.rigidBS, 
+            &mut self.soft_bodies,
             true
         );
         self.rigidBS.remove(
@@ -455,6 +459,7 @@ impl RapierWorld{
             &mut self.coll, 
             &mut self.impulse_joints,
             &mut self.multibody_joints,
+            &mut self.soft_bodies,
             true
         );
     }
