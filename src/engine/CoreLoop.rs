@@ -31,6 +31,9 @@ use crate::engine::Material::InnerMaterial;
 use crate::engine::Material::OuterMaterial;
 use crate::engine::MouseInsideScreen;
 use crate::engine::Objects::Cylinder::Cylinder;
+use crate::engine::Objects::ObjectManagement::FluidEngine;
+use crate::engine::Objects::ObjectManagement::FluidEngine::FluidKey;
+use crate::engine::Objects::ObjectManagement::FluidSim::FluidSimulation;
 use crate::engine::Objects::ObjectManagement::ForceEngine;
 use crate::engine::Objects::ObjectManagement::ForceEngine::ForceKey;
 use crate::engine::Objects::ObjectManagement::ObjectStorage::ObjectKey;
@@ -52,6 +55,7 @@ use crate::py_abstractions::GL::GlEnum;
 use crate::py_abstractions::GL::implement_GlEnum;
 use crate::py_abstractions::Textures_and_Images::EngineTexImgEnum;
 use crate::py_abstractions::structs::ThreeDObjects::Collider::Collider;
+use crate::py_abstractions::structs::ThreeDObjects::Fluid::FluidCommand;
 use crate::py_abstractions::structs::ThreeDObjects::ForceField::FFieldType;
 use crate::py_abstractions::structs::ThreeDObjects::PhysicsHandle::PhysicsEnum;
 use crate::py_abstractions::structs::TwoDObjects::Circle::Circle;
@@ -71,6 +75,15 @@ pub enum Command {
         typ: FFieldType,
         sender: PChannel::PSender<ForceKey>,
     },
+    DeleteFluidSimulation {
+        key: FluidKey,
+    },
+    CreateFluidSimulation {
+        particle_radius: f32,
+        smoothing_factor: f32,
+        sender: PChannel::PSender<FluidKey>,
+    },
+    FluidCommand(FluidKey, FluidCommand),
     SetMaterialUniform {
         mat: OuterMaterial,
         name: String,
@@ -412,6 +425,7 @@ pub static COMMAND_QUEUE: LazyLock<CommandQueue> = LazyLock::new(CommandQueue::n
 pub struct EngineState {
     pub object_storage: ObjectStorage::ObjectStorage,
     pub force_engine: ForceEngine::ForceEngine,
+    pub fluid_engine: FluidEngine::FluidEngine,
     pub cam_memory: CamMemory,
     pub shader_manager: ShaderManager
 }
@@ -422,6 +436,7 @@ impl EngineState {
         Self {
             object_storage: ObjectStorage::ObjectStorage::new(),
             force_engine: ForceEngine::ForceEngine::new(),
+            fluid_engine: FluidEngine::FluidEngine::new(),
             cam_memory: CamMemory::new(),
             shader_manager: ShaderManager::new(basic_shader, skybox_shader)
         }
@@ -538,6 +553,16 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                 }
                 Command::CreateForceField { typ, sender } => {
                     let _ = sender.send(st.force_engine.push(typ));
+                }
+                Command::DeleteFluidSimulation { key } => {
+                    st.fluid_engine.pop(key);
+                }
+                Command::CreateFluidSimulation { particle_radius, smoothing_factor, sender } => {
+                    let sim = FluidSimulation::new(particle_radius, smoothing_factor);
+                    let _ = sender.send(st.fluid_engine.push(sim));
+                }
+                Command::FluidCommand(key, cmd) => {
+                    st.fluid_engine.apply_command(key, cmd, &st.object_storage);
                 }
                 Command::LoadMaterial { vertex, frag, sender , name, uniform_desc, textures, pipeline_params} => {
                     
@@ -680,6 +705,9 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                     let _ = sender.send(res);
                 }
                 Command::SetCollisionForObject{key, collider}=> {
+                    if let Some(handle) = *st.object_storage.get_handle(key) {
+                        st.fluid_engine.decouple_collider(handle.collider_handle);
+                    }
                     st.object_storage.set_collision_for_object(key, collider);
                 }
                 Command::GetColissionObjects { key, sender }=>{
@@ -689,6 +717,7 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                 }
                 Command::ManuallyStepPhysics(distance)=>{
                     st.force_engine.apply_forces(&mut st.object_storage.physics_world, distance);
+                    st.fluid_engine.step_simulations(&mut st.object_storage.physics_world, distance);
                     st.object_storage.step_physics(distance);
                 }
                 Command::DrawAll3DObjects()=> {
@@ -726,6 +755,9 @@ pub fn dispatch_sync(command: Command, st: &mut EngineState) -> Option<Command> 
                     }
                 }
                 Command::DeleteObject { key }=> {
+                    if let Some(handle) = *st.object_storage.get_handle(key) {
+                        st.fluid_engine.decouple_collider(handle.collider_handle);
+                    }
                     st.object_storage.remove_object(key);
                 }
                 Command::GetObjectPos { key, sender } => {
@@ -1112,6 +1144,7 @@ pub async fn dispatch_async(command: Command, st: &mut EngineState) {
             
             if let Some(physics_step) = physics_step {
                 st.force_engine.apply_forces(&mut st.object_storage.physics_world, physics_step);
+                st.fluid_engine.step_simulations(&mut st.object_storage.physics_world, physics_step);
                 st.object_storage.step_physics(physics_step);
             }
             mq::clear_background(BLACK); // 3d rendering is bugged if we don't clear.

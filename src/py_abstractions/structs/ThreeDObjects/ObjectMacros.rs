@@ -14,6 +14,18 @@ pub enum Objct<'py> {
     Sph(Bound<'py, Sphere>),
 }
 
+impl Objct<'_> {
+    pub fn key(&self) -> crate::engine::Objects::ObjectManagement::ObjectStorage::ObjectKey {
+        match self {
+            Objct::Cub(o) => o.borrow().key,
+            Objct::Cyl(o) => o.borrow().key,
+            Objct::Mesh(o) => o.borrow().key,
+            Objct::Pill(o) => o.borrow().key,
+            Objct::Sph(o) => o.borrow().key,
+        }
+    }
+}
+
 
 
 

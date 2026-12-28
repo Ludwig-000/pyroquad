@@ -21,7 +21,7 @@ use crate::engine::Objects::ObjectManagement::ObjectStorage::ObjectKey;
 
 #[pyclass(weakref, dict)]
 pub struct Sphere{
-    key: ObjectKey, // The key to the actual underlying cube, stored inside "ObjectStorage".
+    pub key: ObjectKey, // The key to the actual underlying cube, stored inside "ObjectStorage".
 
     // Key to a function inside 'function storage', which will be run each frame by the engine.
     function_key: Option<FunctionKey>,

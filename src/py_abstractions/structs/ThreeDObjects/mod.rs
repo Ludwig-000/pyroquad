@@ -8,3 +8,4 @@ pub mod Cylinder;
 pub mod Pill;
 pub mod ObjectFunStorage;
 pub mod ForceField;
+pub mod Fluid;

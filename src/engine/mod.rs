@@ -15,6 +15,7 @@ pub mod MouseInsideScreen;
 pub mod Material;
 pub mod Atomics;
 pub mod PDropGuard;
+pub mod Arena;
 #[cfg(target_os = "macos")]
 pub mod MacExceptionLog;
 #[cfg(target_os = "macos")]

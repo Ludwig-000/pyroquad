@@ -142,7 +142,8 @@ pub mod _pyroquad {
     #[pymodule_export]
     pub use crate::py_abstractions::structs::ThreeDObjects::{
         Cube::Cube, Cylinder::Cylinder, Mesh::Mesh, PhysicsHandle::Physics, Pill::Pill, Sphere::Sphere, 
-        ForceField::ForceField, ForceField::FFieldType, ForceField::FieldBounds, ForceField::Falloff};
+        ForceField::ForceField, ForceField::FFieldType, ForceField::FieldBounds, ForceField::Falloff,
+        Fluid::FluidSimulation, Fluid::FluidHandle};
 
 
     #[pymodule_export]
